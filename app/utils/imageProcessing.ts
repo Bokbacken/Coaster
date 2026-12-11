@@ -27,7 +27,7 @@ export function processImage(image: PixelImage, options: ImageProcessingOptions)
       width > 600 || height > 600 || image.data.length !== width * height * 4) {
     throw new Error("Image must have valid dimensions no larger than 600 × 600 pixels.");
   }
-  const maxColors = clamp(options.maxColors, 2, 16);
+  const maxColors = clamp(options.maxColors, 1, 16);
   const alphaThreshold = clamp(options.alphaThreshold ?? 128, 1, 255);
   const whiteThreshold = clamp(options.whiteThreshold ?? 245, 0, 255);
   const bins = new Map<number, Bin>();
@@ -104,14 +104,15 @@ export function processImage(image: PixelImage, options: ImageProcessingOptions)
     indices = next;
   }
   const data = new Uint8ClampedArray(width * height * 4);
-  const used = new Set<string>();
+  const used = new Set<number>();
   for (let i = 0; i < indices.length; i++) {
     if (indices[i] < 0) continue;
     const [r, g, b] = palette[indices[i]];
-    data.set([r, g, b, 255], i * 4);
-    used.add(hex(r, g, b));
+    const p = i * 4;
+    data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = 255;
+    used.add(indices[i]);
   }
-  return { width, height, data, colors: Array.from(used).sort() };
+  return { width, height, data, colors: [...new Set(Array.from(used, (index) => hex(...palette[index])))].sort() };
 }
 
 /** Read raster dimensions before asking the browser to decode potentially large images. */

@@ -7,6 +7,8 @@ import ExportButton from "./components/ExportButton";
 import ParameterPanel from "./components/ParameterPanel";
 import Preview3D from "./components/Preview3D";
 import ToolBar from "./components/ToolBar";
+import ImageImport from "./components/ImageImport";
+import ProjectControls from "./components/ProjectControls";
 import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
 import { usedColors } from "./utils/colors";
 
@@ -45,8 +47,18 @@ export default function Home() {
       <main className="workspace">
         <aside className="tools-panel panel" aria-label="Drawing tools">
           <div className="section-heading"><span>01</span><h2>Make your mark</h2></div>
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy || canvasBusy}>
             <ToolBar tool={tool} onToolChange={setTool} />
+            <ProjectControls canvas={canvas} params={params} colorLimit={colorLimit} disabled={busy || canvasBusy || !snapshot} onOpen={(loadedParams, limit) => {
+              setParams(loadedParams);
+              setColorLimit(limit);
+              setTool("select");
+            }} />
+            <ImageImport disabled={busy || canvasBusy || !snapshot} maxColors={colorLimit} onImport={async (image, colors) => {
+              if (!canvas.current) throw new Error("The editor is not ready yet.");
+              await canvas.current.addImportedImage(image, colors);
+              setTool("select");
+            }} />
             <ColorPicker color={color} onChange={setColor} />
             <div className="control-section">
               <label className="range-label" htmlFor="brush-size">Brush width <output>{brushSize} px</output></label>
@@ -83,7 +95,7 @@ export default function Home() {
 
         <section className="drawing-panel" aria-label="Design workspace">
           <div className="canvas-heading"><div><span className="eyebrow">YOUR NEXT FAVORITE COASTER</span><h2>From a spark to a sip.</h2></div><span className="badge">Design canvas</span></div>
-          <div className="canvas-stage" style={{ pointerEvents: busy ? "none" : undefined }} aria-busy={busy}>
+          <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> Autoscaled workspace · 600 × 600</span><span>100% design scale</span></div>
@@ -93,9 +105,9 @@ export default function Home() {
 
         <aside className="settings-panel panel" aria-label="Coaster settings">
           <div className="section-heading"><span>02</span><h2>Make it yours</h2></div>
-          <fieldset disabled={busy}><ParameterPanel params={params} onChange={setParams} /></fieldset>
+          <fieldset disabled={busy || canvasBusy}><ParameterPanel params={params} onChange={setParams} /></fieldset>
           <div className="control-section filament-limit">
-            <label htmlFor="color-limit">Available filament colors <input id="color-limit" type="number" min={1} max={32} step={1} disabled={busy} value={colorLimit} onChange={(event) => {
+            <label htmlFor="color-limit">Available filament colors <input id="color-limit" type="number" min={1} max={32} step={1} disabled={busy || canvasBusy} value={colorLimit} onChange={(event) => {
               const value = event.target.valueAsNumber;
               if (Number.isFinite(value)) setColorLimit(Math.max(1, Math.min(32, Math.round(value))));
             }} /></label>

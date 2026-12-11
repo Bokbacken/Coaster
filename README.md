@@ -13,19 +13,27 @@ npm run dev
 
 Open http://localhost:3000. Production: `npm run build && npm start`.
 
+### Development access on a Raspberry Pi
+
+Start the development server on the Pi with `npm run dev -- --hostname 0.0.0.0`, then open `http://rpi-bridge01:3000` (or `http://192.168.1.106:3000`) from a computer on the same trusted network. The configuration permits those specific development origins. If the Pi's address or hostname changes, pass a comma-separated list of extra hostnames or IPs, e.g. `COASTER_DEV_ORIGINS=raspberrypi.local,192.168.1.50 npm run dev -- --hostname 0.0.0.0`. Do not expose the development server to the public internet. Restart it after changing the configuration or environment variable.
+
 ## Design and print
 
 - Choose a circle, equilateral triangle, rounded rectangle or cloud. Width/diameter is 50–200 mm; rounded rectangles have an independent height.
 - Draw with a pencil, two-click line, drag rectangle/circle or smooth spline. A spline needs at least five clicks; right-click or use **Finish spline** to complete it.
 - Fill a connected region, erase an area, or place a heart, star, diamond or 2×2 grid from the stamp library. Select objects to move, scale and rotate.
 - Pick a filament palette color or any custom color. Recent colors are kept for the current session.
+- Choose the base filament from the same preset palette or use a custom hex color. The preset colors are convenient approximations, not guaranteed matches to specific filament spools.
+- Set **Available filament colors** to the number you can use (default 12). The base counts as one color; equal hex colors count once. The live count may include covered objects. Export checks the actual color meshes and asks for confirmation if the limit is exceeded. Verify the AMS slot mapping in Bambu Studio.
+- Use **Import image** for PNG, JPEG or WebP (up to 10 MB). Reduce the number of colors, optionally remove near-white pixels, and strengthen dark contours before placing the preview. Strengthening may merge details; removing white affects all near-white pixels, not just the background. Imported images are raster objects that can be moved, rotated and scaled.
+- Use **Save project** to download an editable JSON project; use **Open project** to restore the artwork, coaster parameters and filament limit. Opening a project replaces the current design and starts a new undo history. Use **Export as 3MF** separately for printing.
 - Add text in the Text settings, choose a typeface and physical size, then click the coaster to place it. Select placed text to move, rotate or resize it. Turn on **Follow coaster top edge** to curve letters along the outline; set the gap from the outside of the letters to the edge in millimetres. Curved text is placed as grouped letters and is no longer editable as a single text string.
 - Use **Z** / **Y** to undo/redo, **Delete** to remove a selection, and **Shift+C** to clear. Shortcuts do not interfere with typing in controls.
 - Set thickness, color depth and layer height. Color depth must be a whole number of print layers and leave a base; two-sided designs must retain at least two core layers. The volume limit is 100 cm³, calculated from the same footprint used for meshing.
 - The live top-down preview shows clipping, base color and mirrored/two-sided artwork. **Export as 3MF** downloads a multi-part model; an empty design exports just the base.
 - Open the file in Bambu Studio as a **single object with multiple parts**, not as independent objects. Check filament assignments, select your printer/nozzle/process profile, slice, and inspect the layer preview before printing.
 
-All work stays in browser memory. Reloading the page discards the design. Saving editable projects and importing custom stamps are not included in v1.
+All work stays on your device. Reloading the page discards unsaved work; save a project file to continue editing later. Project files are restricted to the editor's supported objects and embedded PNG images. Importing custom stamps is not included.
 
 ## Export details and v1 limits
 
@@ -36,6 +44,8 @@ Manifold WASM clips each color region to the footprint, extrudes the inlays, and
 The ZIP contains a standard `3D/3dmodel.model`, package relationships/content types, base materials, and Bambu filament/extruder metadata. All parts belong to one assembly to retain their relative positions. It is an unsliced model, **not** printer-ready G-code or a machine-specific Bambu project. There is deliberately no nonstandard `.rnvr.model` file.
 
 Bambu application/version compatibility markers keep the slicer from replacing per-part filament assignments through its generic color-import flow. Separate designer metadata identifies Coaster Studio. The requested layer height is included, but you should still verify the selected process settings before slicing.
+
+The app exports separate solid filament colors; it does not configure Bambu Studio's Color Mixing. Mixing is a separate slicer feature with material, printer and version requirements. Inspect the slicer preview and your hardware's actual filament availability before printing; frequent color changes can increase waste and printing time.
 
 The WASM binary is served locally from `public/manifold.wasm`; its source is the installed `manifold-3d` package (Apache-2.0). If updating that dependency, copy its matching binary to this location.
 

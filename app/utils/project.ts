@@ -35,6 +35,7 @@ const numeric = new Set([
   "scaleX", "scaleY", "angle", "opacity", "skewX", "skewY", "rx", "ry", "radius",
   "startAngle", "endAngle", "x1", "x2", "y1", "y2", "fontSize", "lineHeight",
   "charSpacing", "minWidth", "cropX", "cropY", "pathStartOffset",
+  "textDecorationThickness",
 ]);
 const boolean = new Set([
   "flipX", "flipY", "visible", "strokeUniform", "counterClockwise", "underline",
@@ -63,7 +64,8 @@ const objectKeys = new Set([
 
 function validatePng(value: unknown) {
   if (typeof value !== "string" || value.length > MAX_IMAGE ||
-      !/^data:image\/png;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) fail();
+      !value.startsWith("data:image/png;base64,") || (value.length - 22) % 4 !== 0 ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(value.slice(22))) fail();
   try {
     const bytes = atob(value.slice(22, 66));
     if (bytes.length < 24 || bytes.slice(0, 8) !== "\x89PNG\r\n\x1a\n" ||
@@ -101,7 +103,8 @@ export function validateProjectCanvas(canvas: unknown): unknown {
       } else if (Object.hasOwn(enums, key)) {
         if (typeof val !== "string" || !enums[key].includes(val)) fail();
       } else if (["fill", "stroke", "backgroundColor", "textBackgroundColor"].includes(key)) {
-        if (val !== null && val !== "" && (typeof val !== "string" || !hex.test(val))) fail();
+        if (val !== null && val !== "" && val !== "rgb(0,0,0)" &&
+            (typeof val !== "string" || !hex.test(val))) fail();
       }
     }
     if (value.strokeDashArray !== undefined && value.strokeDashArray !== null &&
@@ -109,10 +112,11 @@ export function validateProjectCanvas(canvas: unknown): unknown {
          value.strokeDashArray.some((n: unknown) => typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 10000))) fail();
     if (value.shadow != null || value.resizeFilter != null) fail();
     if (value.coasterPalette !== undefined &&
-        (!Array.isArray(value.coasterPalette) || value.coasterPalette.length > 32 ||
+        (!Array.isArray(value.coasterPalette) || value.coasterPalette.length > 500 ||
          value.coasterPalette.some((color: unknown) => typeof color !== "string" || !hex.test(color)))) fail();
     if (value.fontWeight !== undefined && value.fontWeight !== "normal" &&
-        value.fontWeight !== "bold" && (typeof value.fontWeight !== "number" || value.fontWeight < 100 || value.fontWeight > 900)) fail();
+        value.fontWeight !== "bold" && (typeof value.fontWeight !== "number" ||
+          !Number.isFinite(value.fontWeight) || value.fontWeight < 100 || value.fontWeight > 900)) fail();
     if (value.text !== undefined && (typeof value.text !== "string" || value.text.length > 4096)) fail();
     if (value.styles !== undefined && !(Array.isArray(value.styles) && value.styles.length === 0) &&
         !(record(value.styles) && Object.keys(value.styles).length === 0)) fail();
@@ -151,15 +155,16 @@ export function parseProject(text: string): ProjectFile {
   if (!record(value)) fail();
   keys(value, new Set(["version", "params", "colorLimit", "canvas"]));
   if (value.version !== 1 || !record(value.params)) fail();
-  keys(value.params, paramKeys);
-  if (Object.keys(value.params).length !== paramKeys.size ||
-      typeof value.params.shape !== "string" ||
-      typeof value.params.doubleSided !== "boolean" || typeof value.params.mirrorImage !== "boolean" ||
-      typeof value.params.supportColor !== "string" ||
+  const rawParams = value.params;
+  keys(rawParams, paramKeys);
+  if (Object.keys(rawParams).length !== paramKeys.size ||
+      typeof rawParams.shape !== "string" ||
+      typeof rawParams.doubleSided !== "boolean" || typeof rawParams.mirrorImage !== "boolean" ||
+      typeof rawParams.supportColor !== "string" ||
       ["diameter", "height", "totalThickness", "colorDepth", "layerHeight"].some(
-        (key) => typeof value.params[key] !== "number" || !Number.isFinite(value.params[key]) || Math.abs(value.params[key] as number) > 10000,
+        (key) => typeof rawParams[key] !== "number" || !Number.isFinite(rawParams[key]) || Math.abs(rawParams[key] as number) > 10000,
       )) fail();
-  const params = value.params as unknown as CoasterParams;
+  const params = rawParams as unknown as CoasterParams;
   if (validateParams(params).errors.length || !Number.isInteger(value.colorLimit) ||
       (value.colorLimit as number) < 1 || (value.colorLimit as number) > 32) fail();
   validateProjectCanvas(value.canvas);

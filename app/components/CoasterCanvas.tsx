@@ -167,19 +167,21 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         });
       };
       const commit = (action: string) => {
-        if (locked || disposed) return;
+        if (locked || disposed) return false;
         try {
           const json = JSON.stringify(c.toObject(["coasterPalette"]));
+          emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
             history.push({ json, action });
             historyIndex = history.length - 1;
           }
           setError("");
-          emit(action);
           notifyHistory();
+          return true;
         } catch {
           setError("The design could not be saved. Please undo and try again.");
+          return false;
         }
       };
       const removePreviews = () => {
@@ -250,6 +252,14 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         try {
           await staging.loadFromJSON(data as Parameters<typeof staging.loadFromJSON>[0], undefined, { signal: abort.signal });
           if (disposed) throw new Error("The drawing editor was closed.");
+          const serializedCount = (items: { objects?: unknown[] }[]): number =>
+            items.reduce((sum, item) => sum + 1 + (item.objects ? serializedCount(item.objects as { objects?: unknown[] }[]) : 0), 0);
+          const loadedCount = (items: ColoredObject[]): number =>
+            items.reduce((sum, item) => sum + 1 + (item.getObjects ? loadedCount(item.getObjects() as ColoredObject[]) : 0), 0);
+          if (serializedCount((data as { objects: { objects?: unknown[] }[] }).objects) !==
+              loadedCount(staging.getObjects() as ColoredObject[])) {
+            throw new Error("A project object could not be loaded.");
+          }
           const incoming = staging.getObjects();
           staging.remove(...incoming);
           const previous = objects();
@@ -271,8 +281,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             throw error;
           }
         } finally {
-          await staging.dispose();
-          if (!disposed) setLocked(false);
+          try { await staging.dispose(); } finally {
+            if (!disposed) setLocked(false);
+          }
         }
       };
       const addImportedImage = async (image: HTMLCanvasElement, colors: string[]) => {
@@ -287,6 +298,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const context = copy.getContext("2d");
         if (!context) throw new Error("Canvas is unavailable.");
         context.drawImage(image, 0, 0);
+        copy.toDataURL("image/png");
         const object = new fabric.FabricImage(copy, {
           left: SIZE / 2, top: SIZE / 2, originX: "center", originY: "center",
           scaleX: Math.min(500 / image.width, 500 / image.height),
@@ -295,8 +307,14 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         object.coasterPalette = [...colors];
         c.discardActiveObject();
         c.add(object);
-        configure();
-        commit("Import image");
+        try {
+          configure();
+          if (!commit("Import image")) throw new Error("The image could not be added.");
+        } catch (error) {
+          c.remove(object);
+          configure();
+          throw error;
+        }
       };
       const restore = async (direction: number) => {
         if (locked || disposed || drawing || propsRef.current.disabled) return;

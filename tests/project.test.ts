@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Circle, FabricObject, Group, Line, Path, Rect } from "fabric";
+import { defaults } from "../app/utils/types.ts";
+import { parseProject, validateProjectCanvas } from "../app/utils/project.ts";
+
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=";
+const project = (canvas: unknown = { version: "7.4.0", objects: [] }) =>
+  ({ version: 1, params: { ...defaults }, colorLimit: 32, canvas });
+const parse = (value: unknown) => parseProject(JSON.stringify(value));
+
+test("round trips native shapes, groups, paths, text and flattened PNG palettes", () => {
+  const native = ([
+    new Rect({ width: 10, height: 20, fill: "#123456" }),
+    new Circle({ radius: 5, fill: "#123456" }),
+    new Line([1, 2, 3, 4], { stroke: "#123456" }),
+    new Path("M 0 0 L 1 1 Z", { fill: "#123456" }),
+    new Group([new Rect({ width: 1, height: 1 })]),
+  ] as FabricObject[]).map((object) => object.toObject());
+  const input = project({ version: "7.4.0", objects: [
+    ...native, { type: "Textbox", text: "Editable", fontFamily: "Arial", styles: [] },
+    { type: "Image", src: png, filters: [], crossOrigin: null, coasterPalette: ["#123456"] },
+  ] });
+  assert.deepEqual(parse(input), input);
+});
+
+test("rejects remote, nested, non-PNG and oversized image data", () => {
+  for (const src of ["https://example.com/image.png", "data:image/svg+xml;base64,PHN2Zz4=", png.replace("AAAAEAAAAB", "AAAJAAAAAA")]) {
+    assert.throws(() => parse(project({ objects: [{ type: "Group", objects: [{ type: "Image", src }] }] })));
+  }
+  assert.throws(() => parse(project({ objects: [{ type: "Rect", fill: { type: "pattern", source: "https://example.com" } }] })));
+  assert.throws(() => parse(project({ objects: [{ type: "Rect", clipPath: { type: "Image", src: png } }] })));
+  assert.throws(() => parse(project({ objects: [{ type: "Image", src: png, filters: [{ type: "BlendImage", image: { src: png } }] }] })));
+});
+
+test("rejects invalid parameters, versions, limits and unknown properties", () => {
+  for (const input of [
+    { ...project(), version: 2 },
+    { ...project(), colorLimit: 0 },
+    { ...project(), colorLimit: 33 },
+    { ...project(), params: { ...defaults, height: null } },
+    { ...project(), params: { ...defaults, diameter: 10 } },
+    { ...project(), params: { ...defaults, doubleSided: "false" } },
+    project({ objects: [{ type: "Triangle" }] }),
+    project({ objects: [{ type: "Rect", __proto__: null, custom: "bad" }] }),
+    project({ objects: [], backgroundImage: { type: "Image", src: png } }),
+  ]) assert.throws(() => parse(input));
+  assert.throws(() => parseProject('{"version":1,"__proto__":{} }'));
+});
+
+test("rejects excessive size, object count, depth and paths", () => {
+  assert.throws(() => parseProject(" ".repeat(12 * 1024 * 1024 + 1)));
+  assert.throws(() => validateProjectCanvas({ objects: Array.from({ length: 501 }, () => ({ type: "Rect" })) }));
+  let node: unknown = { type: "Rect" };
+  for (let i = 0; i < 9; i++) node = { type: "Group", objects: [node] };
+  assert.throws(() => validateProjectCanvas({ objects: [node] }));
+  assert.throws(() => validateProjectCanvas({ objects: [{ type: "Path", path: Array(20001).fill(["M", 0, 0]) }] }));
+});
