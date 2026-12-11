@@ -1,0 +1,50 @@
+export type CoasterShape = "circle" | "triangle" | "roundedRect" | "cloud";
+
+export interface CoasterParams {
+  shape: CoasterShape;
+  diameter: number;
+  height: number;
+  totalThickness: number;
+  colorDepth: number;
+  layerHeight: number;
+  doubleSided: boolean;
+  mirrorImage: boolean;
+  supportColor: string;
+}
+
+export const defaults: CoasterParams = {
+  shape: "circle",
+  diameter: 100,
+  height: 80,
+  totalThickness: 1.5,
+  colorDepth: 0.6,
+  layerHeight: 0.2,
+  doubleSided: false,
+  mirrorImage: false,
+  supportColor: "#202020",
+};
+
+export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp";
+export type Stamp = "heart" | "star" | "diamond" | "grid2x2";
+
+/** Unclipped, transparent design at a fixed 600 × 600 coordinate system. */
+export interface DesignSnapshot {
+  image: string;
+  colors: string[];
+  objectCount: number;
+  lastAction: string;
+}
+
+export interface CanvasHandle {
+  undo(): void;
+  redo(): void;
+  clear(): void;
+  deleteSelection(): void;
+}
+
+/** One non-overlapping solid per filament; coordinates are in millimetres. */
+export interface ColorMesh {
+  color: string;
+  vertices: number[];
+  triangles: number[];
+}

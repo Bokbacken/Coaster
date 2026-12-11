@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { defaults } from "../app/utils/types.ts";
+import { validateParams } from "../app/utils/validators.ts";
+
+test("defaults and the supported dimension boundaries are valid", () => {
+  for (const diameter of [50, 100, 200]) {
+    assert.deepEqual(validateParams({ ...defaults, diameter }).errors, []);
+  }
+});
+
+test("depth must align with layers and leave a solid base", () => {
+  assert.match(validateParams({ ...defaults, colorDepth: 0.3 }).errors.join(), /multiple/);
+  assert.match(validateParams({ ...defaults, totalThickness: 1, colorDepth: 1 }).errors.join(), /base layer/);
+  assert.match(validateParams({ ...defaults, colorDepth: 2 }).errors.join(), /0.2–1/);
+});
+
+test("double-sided design retains two layers of core including boundary tolerance", () => {
+  assert.match(validateParams({ ...defaults, doubleSided: true }).errors.join(), /core/);
+  assert.deepEqual(validateParams({ ...defaults, totalThickness: 1.6, doubleSided: true }).errors, []);
+  assert.deepEqual(validateParams({ ...defaults, layerHeight: 0.1, doubleSided: true }).errors, []);
+});
+
+test("rejects out-of-range, non-finite, unsupported and unsafe parameters", () => {
+  for (const diameter of [49, 201, NaN, Infinity]) {
+    assert.ok(validateParams({ ...defaults, diameter }).errors.length > 0);
+  }
+  assert.ok(validateParams({ ...defaults, totalThickness: 0 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, height: 0 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, layerHeight: 0.15 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, supportColor: '"><script>' }).errors.length > 0);
+});
+
+test("volume is strictly below 100 cubic centimetres", () => {
+  assert.match(validateParams({ ...defaults, diameter: 200, totalThickness: 5 }).errors.join(), /100 cm³/);
+  assert.match(validateParams({ ...defaults, shape: "roundedRect", diameter: 200, height: 200, totalThickness: 5 }).errors.join(), /100 cm³/);
+  assert.deepEqual(validateParams({ ...defaults, shape: "roundedRect", diameter: 200, height: 100, totalThickness: 5 }).errors, []);
+  assert.deepEqual(validateParams({ ...defaults, shape: "triangle", diameter: 200, totalThickness: 5 }).errors, []);
+});
+
+test("warns about a color layer thinner than one print layer", () => {
+  assert.match(validateParams({ ...defaults, colorDepth: 0.1 }).warnings.join(), /thinner/);
+});

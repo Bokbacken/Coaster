@@ -1,0 +1,86 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useRef, useState } from "react";
+import ColorPicker from "./components/ColorPicker";
+import ExportButton from "./components/ExportButton";
+import ParameterPanel from "./components/ParameterPanel";
+import Preview3D from "./components/Preview3D";
+import ToolBar from "./components/ToolBar";
+import { defaults, type CanvasHandle, type DesignSnapshot, type Stamp, type Tool } from "./utils/types";
+
+const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
+  ssr: false,
+  loading: () => <div className="canvas-loading">Preparing your workspace…</div>,
+});
+
+export default function Home() {
+  const [params, setParams] = useState(defaults);
+  const [tool, setTool] = useState<Tool>("pencil");
+  const [color, setColor] = useState("#DC2626");
+  const [brushSize, setBrushSize] = useState(12);
+  const [stamp, setStamp] = useState<Stamp>("heart");
+  const [stampSize, setStampSize] = useState(100);
+  const [snapshot, setSnapshot] = useState<DesignSnapshot | null>(null);
+  const [history, setHistory] = useState([false, false]);
+  const [busy, setBusy] = useState(false);
+  const canvas = useRef<CanvasHandle>(null);
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand"><span className="brand-icon" aria-hidden="true">◉</span><div><h1>Coaster Studio</h1><p>A little canvas. A real creation.</p></div></div>
+        <div className="header-badges"><span className="badge"><span className="status-dot" /> Local & private</span><span className="version">V1.0</span></div>
+      </header>
+
+      <main className="workspace">
+        <aside className="tools-panel panel" aria-label="Drawing tools">
+          <div className="section-heading"><span>01</span><h2>Make your mark</h2></div>
+          <fieldset disabled={busy}>
+            <ToolBar tool={tool} onToolChange={setTool} />
+            <ColorPicker color={color} onChange={setColor} />
+            <div className="control-section">
+              <label className="range-label" htmlFor="brush-size">Brush width <output>{brushSize} px</output></label>
+              <input id="brush-size" type="range" min="2" max="60" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
+            </div>
+            <div className="control-section">
+              <h3>Stamp library</h3>
+              <div className="stamp-grid">
+                {([["heart", "♥", "Heart"], ["star", "★", "Star"], ["diamond", "◆", "Diamond"], ["grid2x2", "▦", "2 × 2 grid"]] as const).map(([id, icon, name]) => (
+                  <button type="button" className={`stamp-button ${stamp === id && tool === "stamp" ? "active" : ""}`} key={id} title={name} aria-label={`${name} stamp`} aria-pressed={stamp === id && tool === "stamp"} onClick={() => { setStamp(id); setTool("stamp"); }}>{icon}</button>
+                ))}
+              </div>
+              <label className="range-label" htmlFor="stamp-size">Stamp size <output>{stampSize} px</output></label>
+              <input id="stamp-size" type="range" min="20" max="300" value={stampSize} onChange={(event) => setStampSize(Number(event.target.value))} />
+            </div>
+            <div className="history-buttons">
+              <button type="button" disabled={!history[0]} onClick={() => canvas.current?.undo()} title="Undo (Z)">↶ Undo</button>
+              <button type="button" disabled={!history[1]} onClick={() => canvas.current?.redo()} title="Redo (Y)">↷ Redo</button>
+            </div>
+            <button type="button" className="text-button delete-button" onClick={() => canvas.current?.deleteSelection()}>Delete selection</button>
+            <button type="button" className="text-button" onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }}>Clear canvas <kbd>⇧ C</kbd></button>
+          </fieldset>
+        </aside>
+
+        <section className="drawing-panel" aria-label="Design workspace">
+          <div className="canvas-heading"><div><span className="eyebrow">YOUR NEXT FAVORITE COASTER</span><h2>From a spark to a sip.</h2></div><span className="badge">Design canvas</span></div>
+          <div className="canvas-stage" style={{ pointerEvents: busy ? "none" : undefined }} aria-busy={busy}>
+            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} onChange={setSnapshot} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
+          </div>
+          <div className="canvas-footer"><span><span className="status-dot" /> Autoscaled workspace · 600 × 600</span><span>100% design scale</span></div>
+          <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>
+          <div className="shortcut-hint"><kbd>Z</kbd> Undo <kbd>Y</kbd> Redo <kbd>Del</kbd> Delete <kbd>Shift C</kbd> Clear</div>
+        </section>
+
+        <aside className="settings-panel panel" aria-label="Coaster settings">
+          <div className="section-heading"><span>02</span><h2>Make it yours</h2></div>
+          <fieldset disabled={busy}><ParameterPanel params={params} onChange={setParams} /></fieldset>
+          <Preview3D snapshot={snapshot} params={params} />
+          <ExportButton snapshot={snapshot} params={params} onBusyChange={setBusy} />
+          <p className="export-note">Multi-color 3MF · Bambu Studio<br />Generated on your device. No uploads.</p>
+        </aside>
+      </main>
+      <footer className="status-bar" aria-live="polite"><span>Zoom 100% <span className="status-divider">|</span> {snapshot?.objectCount ?? 0} objects <span className="status-divider">|</span> Last: {snapshot?.lastAction ?? "Fresh canvas"}</span><span>DESIGNED TO BE HELD.</span></footer>
+    </div>
+  );
+}

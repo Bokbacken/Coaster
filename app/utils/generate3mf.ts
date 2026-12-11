@@ -1,0 +1,53 @@
+import JSZip from "jszip";
+import type { ColorMesh, CoasterParams } from "./types";
+import { assertValidParams } from "./meshToCoaster.ts";
+
+const escapeXml = (value: string) => value.replace(/[&<>"']/g, (char) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!);
+
+/** Export one 3MF assembly whose components retain their individual filament assignments. */
+export async function generateCoaster3MF(meshes: ColorMesh[], params: CoasterParams): Promise<Blob> {
+  assertValidParams(params);
+  if (!Array.isArray(meshes) || !meshes.length) throw new Error("At least one color mesh is required.");
+  const seen = new Set<string>();
+  for (const mesh of meshes) {
+    if (!mesh || typeof mesh.color !== "string" || !/^#[0-9a-f]{6}$/i.test(mesh.color) ||
+        !Array.isArray(mesh.vertices) || mesh.vertices.length < 9 || mesh.vertices.length % 3 !== 0 ||
+        !mesh.vertices.every(Number.isFinite) || !Array.isArray(mesh.triangles) ||
+        mesh.triangles.length < 3 || mesh.triangles.length % 3 !== 0 ||
+        !mesh.triangles.every((index) => Number.isInteger(index) && index >= 0 && index < mesh.vertices.length / 3)) {
+      throw new Error("Invalid color mesh.");
+    }
+    const color = mesh.color.toUpperCase();
+    if (seen.has(color)) throw new Error("Each mesh must have a distinct color.");
+    seen.add(color);
+  }
+  const assemblyId = meshes.length + 2;
+  const materials = meshes.map(({ color }) =>
+    `<base name="${escapeXml(color.toUpperCase())}" displaycolor="${color.toUpperCase()}"/>`).join("");
+  const objects = meshes.map((mesh, i) => {
+    const vertices: string[] = [], triangles: string[] = [];
+    for (let j = 0; j < mesh.vertices.length; j += 3) {
+      vertices.push(`<vertex x="${mesh.vertices[j]}" y="${mesh.vertices[j + 1]}" z="${mesh.vertices[j + 2]}"/>`);
+    }
+    for (let j = 0; j < mesh.triangles.length; j += 3) {
+      triangles.push(`<triangle v1="${mesh.triangles[j]}" v2="${mesh.triangles[j + 1]}" v3="${mesh.triangles[j + 2]}"/>`);
+    }
+    return `<object id="${i + 2}" type="model" name="${escapeXml(mesh.color.toUpperCase())}" pid="1" pindex="${i}"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`;
+  }).join("");
+  const components = meshes.map((_, i) => `<component objectid="${i + 2}"/>`).join("");
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><basematerials id="1">${materials}</basematerials>${objects}<object id="${assemblyId}" type="model" name="Coaster"><components>${components}</components></object></resources><build><item objectid="${assemblyId}"/></build></model>`;
+  const parts = meshes.map((mesh, i) =>
+    `<part id="${i + 2}" subtype="normal_part"><metadata key="name" value="${escapeXml(mesh.color.toUpperCase())}"/><metadata key="extruder" value="${i + 1}"/></part>`).join("");
+  const settings = `<?xml version="1.0" encoding="UTF-8"?><config><object id="${assemblyId}"><metadata key="name" value="Coaster"/>${parts}</object></config>`;
+  const colors = meshes.map(({ color }) => color.toUpperCase());
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="application/octet-stream"/></Types>`);
+  zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`);
+  zip.file("3D/3dmodel.model", model);
+  zip.file("Metadata/model_settings.config", settings);
+  zip.file("Metadata/project_settings.config", JSON.stringify({
+    filament_colour: colors, extruder_colour: colors, filament_type: colors.map(() => "PLA"),
+  }));
+  return zip.generateAsync({ type: "blob", mimeType: "model/3mf", compression: "DEFLATE" });
+}

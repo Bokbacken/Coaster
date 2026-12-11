@@ -1,0 +1,31 @@
+import type { CoasterParams, CoasterShape } from "../utils/types";
+import { validateParams } from "../utils/validators";
+
+export default function ParameterPanel({ params, onChange }: { params: CoasterParams; onChange: (params: CoasterParams) => void }) {
+  const update = <K extends keyof CoasterParams>(key: K, value: CoasterParams[K]) => onChange({ ...params, [key]: value });
+  const { errors, warnings } = validateParams(params);
+  const numeric = (key: "diameter" | "height" | "totalThickness" | "colorDepth", label: string, min: number, max: number, step: number) => (
+    <label className="number-control">{label}<span><input type="number" min={min} max={max} step={step} value={Number.isFinite(params[key]) ? params[key] : ""} onChange={(event) => update(key, event.target.valueAsNumber)} /><span>mm</span></span></label>
+  );
+  return (
+    <div className="parameters">
+      <h3>Coaster shape</h3>
+      <div className="shape-grid" role="group" aria-label="Coaster shape">
+        {([["circle", "○", "Circle"], ["triangle", "△", "Triangle"], ["roundedRect", "▢", "Rounded"], ["cloud", "☁", "Cloud"]] as [CoasterShape, string, string][]).map(([id, icon, label]) => (
+          <button type="button" key={id} aria-pressed={params.shape === id} className={`shape-button ${params.shape === id ? "active" : ""}`} onClick={() => update("shape", id)}><span aria-hidden="true">{icon}</span>{label}</button>
+        ))}
+      </div>
+      {numeric("diameter", params.shape === "circle" ? "Diameter" : "Width", 50, 200, 1)}
+      {params.shape === "roundedRect" && numeric("height", "Height", 50, 200, 1)}
+      {numeric("totalThickness", "Thickness", 1, 5, 0.1)}
+      {numeric("colorDepth", "Color depth", 0.2, 1, 0.1)}
+      <label className="number-control" htmlFor="layer-height">Layer height<select id="layer-height" value={params.layerHeight} onChange={(event) => update("layerHeight", Number(event.target.value))}><option value={0.2}>0.2 mm</option><option value={0.1}>0.1 mm</option></select></label>
+      <label className="number-control" htmlFor="base-color">Base filament<input id="base-color" type="color" value={params.supportColor} onChange={(event) => update("supportColor", event.target.value)} /></label>
+      <div className="options">
+        <label><input type="checkbox" checked={params.doubleSided} onChange={(event) => update("doubleSided", event.target.checked)} /><span>Double-sided<small>Repeat the design underneath</small></span></label>
+        <label><input type="checkbox" checked={params.mirrorImage} onChange={(event) => update("mirrorImage", event.target.checked)} /><span>Mirror design<small>Flip artwork horizontally</small></span></label>
+      </div>
+      {(errors.length > 0 || warnings.length > 0) && <div className="validation" aria-live="polite">{errors.map((error) => <p className="error" key={error}>{error}</p>)}{warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}
+    </div>
+  );
+}

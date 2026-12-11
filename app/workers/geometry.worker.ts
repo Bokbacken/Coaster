@@ -1,0 +1,24 @@
+import { meshFromRaster } from "../utils/geometry";
+import { assertValidParams } from "../utils/meshToCoaster";
+import type { CoasterParams } from "../utils/types";
+
+// Load the ESM runtime as an asset: its Node-only imports must not be bundled
+// into the browser worker. The runtime itself only executes those imports in Node.
+const manifoldUrl = new URL("manifold-3d/manifold.js", import.meta.url);
+
+globalThis.onmessage = async (event: MessageEvent<{
+  pixels: Uint8ClampedArray; colors: string[]; params: CoasterParams;
+}>) => {
+  try {
+    assertValidParams(event.data.params);
+    const { default: ManifoldModule } = await import(
+      /* webpackIgnore: true */ /* turbopackIgnore: true */ manifoldUrl.href
+    ) as typeof import("manifold-3d");
+    const manifold = await ManifoldModule({ locateFile: () => "/manifold.wasm" });
+    manifold.setup();
+    const meshes = await meshFromRaster(event.data.pixels, 200, 200, event.data.colors, event.data.params, manifold);
+    globalThis.postMessage({ meshes });
+  } catch (error) {
+    globalThis.postMessage({ error: error instanceof Error ? error.message : "Geometry generation failed." });
+  }
+};

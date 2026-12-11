@@ -1,0 +1,129 @@
+export type XY = { x: number; y: number };
+
+export function normalizeHex(value: string): string | null {
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value.toUpperCase();
+  if (/^#[0-9a-f]{3}$/i.test(value)) {
+    return `#${value.slice(1).split("").map((c) => c + c).join("")}`.toUpperCase();
+  }
+  return null;
+}
+
+function rgb(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [value >> 16, (value >> 8) & 255, value & 255];
+}
+
+/** Catmull–Rom interpolation expressed as cubic Béziers through every click. */
+export function splinePath(points: XY[]): string {
+  if (!points.length) return "";
+  let path = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[Math.max(0, i - 1)];
+    const b = points[i];
+    const c = points[i + 1];
+    const d = points[Math.min(points.length - 1, i + 2)];
+    path += ` C ${b.x + (c.x - a.x) / 6} ${b.y + (c.y - a.y) / 6} ${c.x - (d.x - b.x) / 6} ${c.y - (d.y - b.y) / 6} ${c.x} ${c.y}`;
+  }
+  return path;
+}
+
+/**
+ * Four-connected fill, constrained to the shape mask. Classifying against the
+ * design palette absorbs antialias fringes without merging distinct filaments.
+ * Transparent pixels are sampled over the support color, but remain transparent
+ * everywhere outside the filled region.
+ */
+export function floodFill(
+  image: ImageData,
+  mask: Uint8ClampedArray,
+  start: XY,
+  color: string,
+  support: string,
+  palette: string[],
+): boolean {
+  const { width, height, data } = image;
+  const x = Math.floor(start.x);
+  const y = Math.floor(start.y);
+  if (x < 0 || y < 0 || x >= width || y >= height) return false;
+  const seed = y * width + x;
+  if (!mask[seed * 4 + 3]) return false;
+  const base = rgb(support);
+  const replacement = rgb(color);
+  const candidates = [...new Set([support, ...palette])].map(rgb);
+  const classify = (pixel: number) => {
+    const offset = pixel * 4;
+    const alpha = data[offset + 3] / 255;
+    let best = 0;
+    let distance = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      let sum = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        const sample = data[offset + channel] * alpha + base[channel] * (1 - alpha);
+        sum += (sample - candidates[i][channel]) ** 2;
+      }
+      if (sum < distance) {
+        distance = sum;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const target = classify(seed);
+  const queue = new Uint32Array(width * height);
+  const visited = new Uint8Array(width * height);
+  let read = 0;
+  let write = 1;
+  let changed = false;
+  queue[0] = seed;
+  visited[seed] = 1;
+  const enqueue = (pixel: number) => {
+    if (!visited[pixel]) {
+      visited[pixel] = 1;
+      queue[write++] = pixel;
+    }
+  };
+  while (read < write) {
+    const pixel = queue[read++];
+    const offset = pixel * 4;
+    if (!mask[offset + 3] || classify(pixel) !== target) continue;
+    const alpha = mask[offset + 3];
+    if (data[offset] !== replacement[0] || data[offset + 1] !== replacement[1] ||
+        data[offset + 2] !== replacement[2] || data[offset + 3] !== alpha) {
+      changed = true;
+    }
+    data[offset] = replacement[0];
+    data[offset + 1] = replacement[1];
+    data[offset + 2] = replacement[2];
+    data[offset + 3] = alpha;
+    const column = pixel % width;
+    if (column > 0) enqueue(pixel - 1);
+    if (column + 1 < width) enqueue(pixel + 1);
+    if (pixel >= width) enqueue(pixel - width);
+    if (pixel + width < width * height) enqueue(pixel + width);
+  }
+  return changed;
+}
+
+/** Recover original filament identities after destructive raster editing. */
+export function rasterPalette(data: Uint8ClampedArray, palette: string[]): string[] {
+  const colors = [...new Set(palette)];
+  const candidates = colors.map(rgb);
+  const found = new Set<number>();
+  for (let offset = 0; offset < data.length; offset += 4) {
+    if (data[offset + 3] < 8) continue;
+    let best = -1;
+    let distance = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const sum = candidates[i].reduce(
+        (total, channel, c) => total + (channel - data[offset + c]) ** 2, 0,
+      );
+      if (sum < distance) {
+        distance = sum;
+        best = i;
+      }
+    }
+    if (best >= 0) found.add(best);
+    if (found.size === candidates.length) break;
+  }
+  return colors.filter((_, index) => found.has(index));
+}
