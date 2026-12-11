@@ -49,7 +49,7 @@ export default function Home() {
     <div className="app-shell">
       <header className="app-header">
         <div className="brand"><span className="brand-icon" aria-hidden="true">◉</span><div><h1>Coaster Studio</h1><p>A little canvas. A real creation.</p></div></div>
-        <div className="header-badges"><span className="badge"><span className="status-dot" /> Local & private</span><span className="version">V1.0</span></div>
+        <div className="header-badges"><span className="badge"><span className="status-dot" /> Local network</span><span className="version">V1.0</span></div>
       </header>
 
       <MenuBar

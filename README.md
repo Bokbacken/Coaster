@@ -1,6 +1,6 @@
 # Coaster Studio
 
-A client-side coaster designer for Bambu Lab printers. Built with Next.js, TypeScript, Tailwind CSS, Fabric.js and Manifold WASM. No account, backend, environment variables or external services are needed.
+A coaster designer for Bambu Lab printers. Built with Next.js, TypeScript, Tailwind CSS, Fabric.js and Manifold WASM. Design and 3MF generation run in the browser. The optional shared library uses the local Next.js server to store files on its host.
 
 ## Run locally
 
@@ -13,9 +13,9 @@ npm run dev
 
 Open http://localhost:3000. Production: `npm run build && npm start`.
 
-### Development access on a Raspberry Pi
+### Run on a Raspberry Pi for local-network access
 
-Start the development server on the Pi with `npm run dev -- --hostname 0.0.0.0`, then open `http://rpi-bridge01:3000` (or `http://192.168.1.106:3000`) from a computer on the same trusted network. The configuration permits those specific development origins. If the Pi's address or hostname changes, pass a comma-separated list of extra hostnames or IPs, e.g. `COASTER_DEV_ORIGINS=raspberrypi.local,192.168.1.50 npm run dev -- --hostname 0.0.0.0`. Do not expose the development server to the public internet. Restart it after changing the configuration or environment variable.
+Build and run the production server on the Pi with `npm run build && npm start -- --hostname 0.0.0.0`, then open `http://<pi-hostname>:3000` from devices on the same trusted network. For development, use `npm run dev -- --hostname 0.0.0.0`; the configured development origins include the current Pi hostname and address. Do not expose either server to the public internet.
 
 ## Design and print
 
@@ -38,13 +38,15 @@ Start the development server on the Pi with `npm run dev -- --hostname 0.0.0.0`,
 - **Full-thickness through-color** is off by default and applies only to the image being placed, not text, stamps or other artwork. Other surface artwork takes precedence over through-color volume. Fill and eraser flatten artwork, converting through-color images to regular surface relief.
 - Imported images can use up to 16 solid colors. A 256-color mixing mode is not currently supported: the 3MF contains separate solid parts and does not configure Bambu Studio's mixing feature.
 - Use **Save project** to download an editable JSON project; use **Open project** to restore the artwork, coaster parameters and filament limit. Opening a project replaces the current design and starts a new undo history. Use **Export as 3MF** separately for printing.
+- When hosted by the Pi, use **Save to shared library** for editable projects and **Save 3MF to shared library** for print files. Files are stored in the `coaster-library` folder under the app's working directory; set `COASTER_LIBRARY_DIR` to use another local folder. The File menu lists shared files so guests can open projects or download 3MFs from Apple, Android, and Windows browsers. The folder is created on first save and is git-ignored.
+- The shared library has no login or per-user separation by design. Anyone who can reach the Pi-hosted app can view and download its files and save new ones; keep it on a trusted LAN and do not forward its port or expose it publicly. Uploads are limited to validated project JSON (12 MB) and 3MF ZIP files (100 MB), names are sanitized, and writes require a same-origin request. Files are not automatically deleted, so manage old files in the server's `coaster-library` folder. This server storage is not available in a static/Vercel deployment and should not be treated as persistent storage there.
 - Add text in the Text settings, choose a typeface and physical size, then click the coaster to place it. Select placed text to move, rotate or resize it. Turn on **Follow coaster top edge** to curve letters along the outline; set the gap from the outside of the letters to the edge in millimetres. Curved text is placed as grouped letters and is no longer editable as a single text string.
 - Use **Z** / **Y** to undo/redo, **Delete** to remove a selection, and **Shift+C** to clear. Shortcuts do not interfere with typing in controls.
 - Set thickness, color depth and layer height. Color depth must be a whole number of print layers and leave a base; two-sided designs must retain at least two core layers. The volume limit is 100 cm³ and export checks the actual extended footprint. Two-sided artwork is mirrored independently of the base outline; non-circular bases show a warning.
 - The live top-down preview shows clipping, base color and mirrored/two-sided artwork. **Export as 3MF** downloads a multi-part model; an empty design exports just the base.
 - Open the file in Bambu Studio as a **single object with multiple parts**, not as independent objects. Check filament assignments, select your printer/nozzle/process profile, slice, and inspect the layer preview before printing.
 
-All work stays on your device. Reloading the page discards unsaved work; save a project file to continue editing later. Project files are restricted to the editor's supported objects and embedded PNG images. Importing custom stamps is not included.
+Without using the shared library, work stays on your device. Reloading the page discards unsaved work; save a project file to continue editing later. Project files are restricted to the editor's supported objects and embedded PNG images. Importing custom stamps is not included.
 
 ## Export details and v1 limits
 
@@ -74,4 +76,4 @@ Tests use Node's built-in test runner; no separate testing framework is needed. 
 
 ## Deploy on Vercel
 
-Import this repository in Vercel and use the automatically detected **Next.js** preset. Install with `npm ci`, build with `npm run build`, and leave the output directory at its default. Select Node.js 24 (or a supported Node version ≥22.18). No environment variables or server API routes are required. The initial app and WASM are served by Vercel; drawing and export run entirely on the client.
+Import this repository in Vercel and use the automatically detected **Next.js** preset. Install with `npm ci`, build with `npm run build`, and leave the output directory at its default. Select Node.js 24 (or a supported Node version ≥22.18). Drawing and 3MF generation run in the browser. The shared-library API exists in the Next.js server, but Vercel's server filesystem is not persistent; use the Pi-hosted app for a durable shared folder.
