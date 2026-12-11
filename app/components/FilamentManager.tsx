@@ -33,6 +33,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [clipboardText, setClipboardText] = useState("");
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -180,12 +181,53 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
     }
   }
 
+  async function saveSharedRegister() {
+    if (!window.confirm("Replace the shared filament register with this device's current register?")) return;
+    setSyncing(true);
+    try {
+      const response = await fetch("/api/library/filaments", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: serializeFilamentInventory(items),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not save the shared filament register.");
+      setError("");
+      setMessage(`Shared filament register updated (${result.items.length} entries).`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the shared filament register.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function loadSharedRegister() {
+    setSyncing(true);
+    try {
+      const response = await fetch("/api/library/filaments", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not load the shared filament register.");
+      const sharedItems = parseFilamentInventory(JSON.stringify(result));
+      if (!window.confirm(`Replace this device's register with the shared register (${sharedItems.length} entries)?`)) return;
+      commit(sharedItems, "Shared filament register loaded on this device.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load the shared filament register.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
     <section className="filament-manager" aria-labelledby="filament-manager-title">
       <h3 id="filament-manager-title">Filament register</h3>
-      <p>Stored only in this browser on this device. Mark loaded AMS slots to put those colors first in both palettes. This does not assign filaments to a print; map them separately in Bambu Studio.</p>
+      <p>Stored in this browser on this device. Use the shared register to sync it with other devices on the Pi-hosted app. Mark loaded AMS slots to put those colors first in both palettes. This does not assign filaments to a print; map them separately in Bambu Studio.</p>
       <p className="filament-slot-note">Slots are ordered A1–A4, B1–B4, C1–C4. Enable D1–D4 when you add another AMS.</p>
       <label className="filament-extra-slots"><input type="checkbox" checked={includeExtraAmsSlots} disabled={disabled} onChange={(event) => setIncludeExtraAmsSlots(event.target.checked)} /> Enable extra AMS slots D1–D4</label>
+      <div className="filament-shared-sync">
+        <button type="button" disabled={!ready || disabled || syncing} onClick={() => void saveSharedRegister()}>Replace shared register</button>
+        <button type="button" disabled={!ready || disabled || syncing} onClick={() => void loadSharedRegister()}>Load shared register here</button>
+        <span>The shared copy is one register for everyone. Saving replaces it; loading replaces this device’s local register.</span>
+      </div>
       <div className="filament-backup">
         <button type="button" disabled={!ready || disabled} onClick={exportFile}>Export backup</button>
         <label className={disabled || !ready ? "disabled" : ""}>Import / merge backup
