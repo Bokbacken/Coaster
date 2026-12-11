@@ -5,28 +5,56 @@ type Point = [number, number];
 const stablePoints = (points: Point[]): Point[] =>
   points.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
 
+function roundedPolygon(vertices: Point[], radius: number, segments: number): Point[] {
+  if (radius <= 0) return vertices;
+  const signedArea = vertices.reduce((sum, [x, y], i) => {
+    const [nx, ny] = vertices[(i + 1) % vertices.length];
+    return sum + x * ny - nx * y;
+  }, 0);
+  const direction = Math.sign(signedArea) || 1;
+  const points: Point[] = [];
+  const steps = Math.max(3, Math.ceil(segments / vertices.length));
+  vertices.forEach(([x, y], i) => {
+    const [px, py] = vertices[(i + vertices.length - 1) % vertices.length];
+    const [nx, ny] = vertices[(i + 1) % vertices.length];
+    const prevLength = Math.hypot(px - x, py - y), nextLength = Math.hypot(nx - x, ny - y);
+    const ux = (px - x) / prevLength, uy = (py - y) / prevLength;
+    const vx = (nx - x) / nextLength, vy = (ny - y) / nextLength;
+    const angle = Math.acos(Math.max(-1, Math.min(1, ux * vx + uy * vy)));
+    const tangent = Math.min(radius / Math.tan(angle / 2), prevLength / 2, nextLength / 2);
+    const actualRadius = tangent * Math.tan(angle / 2);
+    const bisectorLength = Math.hypot(ux + vx, uy + vy);
+    const centerDistance = actualRadius / Math.sin(angle / 2);
+    const cx = x + (ux + vx) / bisectorLength * centerDistance;
+    const cy = y + (uy + vy) / bisectorLength * centerDistance;
+    const start = Math.atan2(y + uy * tangent - cy, x + ux * tangent - cx);
+    const end = Math.atan2(y + vy * tangent - cy, x + vx * tangent - cx);
+    let sweep = end - start;
+    if (direction > 0) while (sweep < 0) sweep += 2 * Math.PI;
+    else while (sweep > 0) sweep -= 2 * Math.PI;
+    for (let j = 0; j <= steps; j++) {
+      const a = start + sweep * j / steps;
+      points.push([cx + actualRadius * Math.cos(a), cy + actualRadius * Math.sin(a)]);
+    }
+  });
+  return points;
+}
+
 /** Outline in the same 600 × 600 coordinate system as the design canvas. */
 export function shapePoints(params: CoasterParams, segments = 128): Point[] {
   const n = Number.isFinite(segments) ? Math.min(4096, Math.max(12, Math.floor(segments))) : 128;
   const points: Point[] = [];
+  const scale = 600 / Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter);
+  const radius = Number.isFinite(params.cornerRadius) ? Math.max(0, params.cornerRadius) * scale : 0;
   if (params.shape === "triangle") {
     const h = 300 * Math.sqrt(3);
-    return stablePoints([[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]]);
+    return stablePoints(roundedPolygon([[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]], radius, n));
   }
   if (params.shape === "roundedRect") {
-    const scale = 600 / Math.max(params.diameter, params.height);
     const w = params.diameter * scale, h = params.height * scale;
-    const r = Math.min(w, h) * 0.15;
-    const corners: Point[] = [[w / 2 - r, -h / 2 + r], [w / 2 - r, h / 2 - r],
-      [-w / 2 + r, h / 2 - r], [-w / 2 + r, -h / 2 + r]];
-    const steps = Math.max(3, Math.ceil(n / 4));
-    corners.forEach(([cx, cy], corner) => {
-      for (let i = 0; i <= steps; i++) {
-        const a = -Math.PI / 2 + corner * Math.PI / 2 + i * Math.PI / (2 * steps);
-        points.push([300 + cx + r * Math.cos(a), 300 + cy + r * Math.sin(a)]);
-      }
-    });
-    return stablePoints(points);
+    const r = Math.min(radius, Math.min(w, h) / 2);
+    return stablePoints(roundedPolygon([[300 + w / 2, 300 - h / 2], [300 + w / 2, 300 + h / 2],
+      [300 - w / 2, 300 + h / 2], [300 - w / 2, 300 - h / 2]], r, n));
   }
   for (let i = 0; i < n; i++) {
     const a = 2 * Math.PI * i / n;
@@ -95,6 +123,51 @@ function rasterContours(labels: Int16Array, width: number, height: number, color
   return contours;
 }
 
+function pointInPolygon([x, y]: Point, polygon: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function rejectUnsupportedExternalIslands(
+  labels: Int16Array, width: number, height: number, outline: Point[], params: CoasterParams,
+): void {
+  const seen = new Uint8Array(labels.length);
+  const queue = new Int32Array(labels.length);
+  const flips = params.doubleSided
+    ? [params.mirrorImage, !params.mirrorImage]
+    : [params.mirrorImage];
+  for (let start = 0; start < labels.length; start++) {
+    if (labels[start] < 0 || seen[start]) continue;
+    let head = 0, tail = 0;
+    queue[tail++] = start;
+    seen[start] = 1;
+    const touchesOutline = flips.map(() => false);
+    while (head < tail) {
+      const index = queue[head++], x = index % width, y = Math.floor(index / width);
+      const canvasX = (x + 0.5) / width * 600;
+      const canvasY = (y + 0.5) / height * 600;
+      flips.forEach((flip, side) => {
+        const px = flip ? 600 - canvasX : canvasX;
+        if (pointInPolygon([px, canvasY], outline)) touchesOutline[side] = true;
+      });
+      for (const neighbor of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
+        y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
+        if (neighbor >= 0 && labels[neighbor] >= 0 && !seen[neighbor]) {
+          seen[neighbor] = 1;
+          queue[tail++] = neighbor;
+        }
+      }
+    }
+    if (touchesOutline.some((touches) => !touches)) {
+      throw new Error("Artwork extends the base as a disconnected island. Connect it to the coaster or turn off base extension.");
+    }
+  }
+}
+
 /** Build solids from an RGBA raster and validated parameters; alpha below 128 is transparent. */
 export async function meshFromRaster(
   rgba: Uint8ClampedArray, width: number, height: number, colors: string[],
@@ -124,9 +197,24 @@ export async function meshFromRaster(
   const own = <T extends CrossSection | Manifold>(object: T): T => { allocated.push(object); return object; };
   try {
     const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / 600;
+    const points = shapePoints(params);
+    if (params.extendBase) rejectUnsupportedExternalIslands(labels, width, height, points, params);
     // Canvas has downward Y; reversing it also reverses contour winding.
-    const outline = own(new manifold.CrossSection([shapePoints(params).map(([x, y]) =>
+    const outline = own(new manifold.CrossSection([points.map(([x, y]) =>
       [(x - 300) * scale, (300 - y) * scale] as Point).reverse()]));
+    let footprint = outline;
+    if (params.extendBase) {
+      const exteriorSections: CrossSection[] = [];
+      const flips = params.doubleSided ? [params.mirrorImage, !params.mirrorImage] : [params.mirrorImage];
+      for (const flip of flips) for (let i = 0; i < palette.length; i++) {
+        const contours = rasterContours(labels, width, height, i, scale, flip);
+        if (contours.length) exteriorSections.push(own(new manifold.CrossSection(contours)));
+      }
+      if (exteriorSections.length) footprint = own(manifold.CrossSection.union([outline, ...exteriorSections]));
+      if (footprint.area() * params.totalThickness / 1000 >= 100) {
+        throw new Error("The extended coaster volume must be below 100 cm³.");
+      }
+    }
     const pieces: { color: string; solid: Manifold }[] = [];
     for (let i = 0; i < palette.length; i++) {
       if (palette[i] === params.supportColor.toUpperCase()) continue;
@@ -135,14 +223,14 @@ export async function meshFromRaster(
         const contours = rasterContours(labels, width, height, i, scale, params.mirrorImage !== bottom);
         if (!contours.length) continue;
         const region = own(new manifold.CrossSection(contours));
-        const clipped = own(region.intersect(outline));
+        const clipped = own(region.intersect(footprint));
         if (clipped.isEmpty()) continue;
         const solid = own(clipped.extrude(params.colorDepth));
         sides.push(bottom ? solid : own(solid.translate([0, 0, params.totalThickness - params.colorDepth])));
       }
       if (sides.length) pieces.push({ color: palette[i], solid: sides.length === 1 ? sides[0] : own(manifold.Manifold.union(sides)) });
     }
-    const full = own(outline.extrude(params.totalThickness));
+    const full = own(footprint.extrude(params.totalThickness));
     const cut = pieces.length ? own(manifold.Manifold.union(pieces.map((p) => p.solid))) : null;
     const base = cut ? own(full.subtract(cut)) : full;
     const solids = [{ color: params.supportColor.toUpperCase(), solid: base }, ...pieces];

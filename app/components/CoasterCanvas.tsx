@@ -5,7 +5,7 @@ import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fab
 import { shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
-import { stampPaths } from "../utils/stamps";
+import { createStampObject } from "../utils/stamps";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool } from "../utils/types";
 import { layoutGlyphs, upperEdgePath } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
@@ -521,12 +521,15 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           return;
         }
         if (tool === "stamp") {
-          const object = new fabric.Path(stampPaths[propsRef.current.stamp], {
-            fill: selectedColor(), strokeWidth: 0,
-            left: point.x, top: point.y, originX: "center", originY: "center",
-          });
-          const size = Math.max(5, Math.min(SIZE, propsRef.current.stampSize || 80));
-          object.scale(size / Math.max(object.width, object.height));
+          const object = createStampObject(
+            fabric,
+            propsRef.current.stamp,
+            selectedColor(),
+            propsRef.current.stampSize,
+            propsRef.current.params.diameter,
+          );
+          object.set({ left: point.x, top: point.y, originX: "center", originY: "center" });
+          object.setCoords();
           c.add(object);
           configure();
           commit("Place stamp");

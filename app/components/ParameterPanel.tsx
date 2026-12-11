@@ -9,7 +9,7 @@ export default function ParameterPanel({ params, onChange, palette }: {
 }) {
   const update = <K extends keyof CoasterParams>(key: K, value: CoasterParams[K]) => onChange({ ...params, [key]: value });
   const { errors, warnings } = validateParams(params);
-  const numeric = (key: "diameter" | "height" | "totalThickness" | "colorDepth", label: string, min: number, max: number, step: number) => (
+  const numeric = (key: "diameter" | "height" | "cornerRadius" | "totalThickness" | "colorDepth", label: string, min: number, max: number, step: number) => (
     <label className="number-control">{label}<span><input type="number" min={min} max={max} step={step} value={Number.isFinite(params[key]) ? params[key] : ""} onChange={(event) => update(key, event.target.valueAsNumber)} /><span>mm</span></span></label>
   );
   return (
@@ -22,11 +22,16 @@ export default function ParameterPanel({ params, onChange, palette }: {
       </div>
       {numeric("diameter", params.shape === "circle" ? "Diameter" : "Width", 50, 200, 1)}
       {params.shape === "roundedRect" && numeric("height", "Height", 50, 200, 1)}
+      {(params.shape === "triangle" || params.shape === "roundedRect") && numeric(
+        "cornerRadius", "Corner radius", 0,
+        params.shape === "triangle" ? params.diameter * Math.sqrt(3) / 6 : Math.min(params.diameter, params.height) / 2, 0.5,
+      )}
       {numeric("totalThickness", "Thickness", 1, 5, 0.1)}
       {numeric("colorDepth", "Color depth", 0.2, 1, 0.1)}
       <label className="number-control" htmlFor="layer-height">Layer height<select id="layer-height" value={params.layerHeight} onChange={(event) => update("layerHeight", Number(event.target.value))}><option value={0.2}>0.2 mm</option><option value={0.1}>0.1 mm</option></select></label>
       <ColorPicker id="base" title="Base filament" palette={palette} color={params.supportColor} onChange={(value) => update("supportColor", value)} />
       <div className="options">
+        <label><input type="checkbox" checked={params.extendBase} onChange={(event) => update("extendBase", event.target.checked)} /><span>Extend base to artwork<small>Keep overhanging artwork supported; artwork outside the 600 × 600 canvas remains cropped</small></span></label>
         <label><input type="checkbox" checked={params.doubleSided} onChange={(event) => update("doubleSided", event.target.checked)} /><span>Double-sided<small>Repeat the design underneath</small></span></label>
         <label><input type="checkbox" checked={params.mirrorImage} onChange={(event) => update("mirrorImage", event.target.checked)} /><span>Mirror design<small>Flip artwork horizontally</small></span></label>
       </div>

@@ -52,10 +52,10 @@ test("empty, base-colored, transparent and diagonally touching artwork", async (
   pixels.set([255, 0, 0, 255], 0);
   pixels.set([255, 0, 0, 255], 5 * 4);
   pixels.set([0, 0, 255, 40], 2 * 4);
-  const result = await meshFromRaster(pixels, 4, 4, ["#ff0000", "#0000ff"], { ...params, shape: "circle" }, manifold);
+  const result = await meshFromRaster(pixels, 4, 4, ["#ff0000", "#0000ff"], { ...params, shape: "circle", extendBase: false }, manifold);
   assert.deepEqual(result.map((mesh) => mesh.color), ["#202020", "#FF0000"]);
   for (const mesh of result) { const solid = toSolid(mesh); assert(solid.volume() > 0); solid.delete(); }
-  const baseOnly = await meshFromRaster(pixels, 4, 4, ["#ff0000"], { ...params, supportColor: "#FF0000" }, manifold);
+  const baseOnly = await meshFromRaster(pixels, 4, 4, ["#ff0000"], { ...params, supportColor: "#FF0000", extendBase: false }, manifold);
   assert.equal(baseOnly.length, 1);
   const empty = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], params, manifold);
   assert.equal(empty.length, 1);
@@ -64,7 +64,7 @@ test("empty, base-colored, transparent and diagonally touching artwork", async (
 test("artwork is clipped exactly to the coaster outline", async () => {
   const pixels = new Uint8ClampedArray(8 * 8 * 4);
   for (let i = 0; i < pixels.length; i += 4) pixels.set([255, 0, 0, 255], i);
-  const settings = { ...params, shape: "circle" as const, doubleSided: false };
+  const settings = { ...params, shape: "circle" as const, doubleSided: false, extendBase: false };
   const result = await meshFromRaster(pixels, 8, 8, ["#ff0000"], settings, manifold);
   const base = toSolid(result[0]), red = toSolid(result[1]);
   try {
@@ -85,6 +85,49 @@ test("all outlines have valid solids and invalid inputs are rejected", async () 
   }
   await assert.rejects(meshFromRaster(new Uint8ClampedArray(4), 1, 1, ["red"], params, manifold));
   assert(validateParams({ ...params, colorDepth: 2 }).errors.length > 0);
+});
+
+test("triangle and rectangle corner radii round the outline without changing its bounds", () => {
+  const triangle = { ...defaults, shape: "triangle" as const, cornerRadius: 0 };
+  const sharpTriangle = shapePoints(triangle);
+  const roundedTriangle = shapePoints({ ...triangle, cornerRadius: 8 });
+  assert.equal(sharpTriangle.length, 3);
+  assert(roundedTriangle.length > 3);
+  assert(Math.min(...roundedTriangle.map(([x]) => x)) > 0);
+  assert(Math.max(...roundedTriangle.map(([x]) => x)) < 600);
+  const sharpRect = shapePoints({ ...defaults, shape: "roundedRect", cornerRadius: 0 });
+  const roundedRect = shapePoints({ ...defaults, shape: "roundedRect", cornerRadius: 8 });
+  assert.equal(sharpRect.length, 4);
+  assert(roundedRect.length > 4);
+  assert(footprintArea({ ...defaults, shape: "roundedRect", cornerRadius: 8 }) <
+    footprintArea({ ...defaults, shape: "roundedRect", cornerRadius: 0 }));
+});
+
+test("base extension includes overhanging and base-colored pixels, and rejects detached islands", async () => {
+  const width = 8, pixels = new Uint8ClampedArray(width * width * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.set([255, 0, 0, 255], i);
+  const settings = { ...params, shape: "triangle" as const, doubleSided: false, extendBase: true };
+  const extended = await meshFromRaster(pixels, width, width, ["#ff0000"], settings, manifold);
+  const extendedSolids = extended.map(toSolid);
+  try {
+    const volume = extendedSolids.reduce((sum, solid) => sum + solid.volume(), 0);
+    assert(Math.abs(volume - settings.diameter ** 2 * settings.totalThickness) < 0.01);
+  } finally { extendedSolids.forEach((solid) => solid.delete()); }
+  const clipped = await meshFromRaster(pixels, width, width, ["#ff0000"], { ...settings, extendBase: false }, manifold);
+  const clippedSolids = clipped.map(toSolid);
+  try {
+    const volume = clippedSolids.reduce((sum, solid) => sum + solid.volume(), 0);
+    assert(Math.abs(volume - footprintArea(settings) * settings.totalThickness) < 0.01);
+  } finally { clippedSolids.forEach((solid) => solid.delete()); }
+  const island = new Uint8ClampedArray(width * width * 4);
+  island.set([255, 0, 0, 255], 0);
+  await assert.rejects(meshFromRaster(island, width, width, ["#ff0000"], settings, manifold), /disconnected island/);
+  const baseColor = new Uint8ClampedArray(width * width * 4);
+  for (let i = 0; i < baseColor.length; i += 4) baseColor.set([32, 32, 32, 255], i);
+  const baseExtended = await meshFromRaster(baseColor, width, width, ["#202020"], { ...settings, supportColor: "#202020" }, manifold);
+  const baseSolid = toSolid(baseExtended[0]);
+  try { assert(Math.abs(baseSolid.volume() - settings.diameter ** 2 * settings.totalThickness) < 0.01); }
+  finally { baseSolid.delete(); }
 });
 
 test("the mesher accepts high-resolution vector-rendered snapshots", async () => {

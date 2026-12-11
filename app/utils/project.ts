@@ -27,9 +27,10 @@ function keys(value: Record<string, unknown>, allowed: ReadonlySet<string>) {
 }
 
 const paramKeys = new Set([
-  "shape", "diameter", "height", "totalThickness", "colorDepth", "layerHeight",
+  "shape", "diameter", "height", "cornerRadius", "extendBase", "totalThickness", "colorDepth", "layerHeight",
   "doubleSided", "mirrorImage", "supportColor",
 ]);
+const legacyParamKeys = new Set([...paramKeys].filter((key) => key !== "cornerRadius" && key !== "extendBase"));
 const numeric = new Set([
   "left", "top", "width", "height", "strokeWidth", "strokeDashOffset", "strokeMiterLimit",
   "scaleX", "scaleY", "angle", "opacity", "skewX", "skewY", "rx", "ry", "radius",
@@ -156,17 +157,24 @@ export function parseProject(text: string): ProjectFile {
   keys(value, new Set(["version", "params", "colorLimit", "canvas"]));
   if (value.version !== 1 || !record(value.params)) fail();
   const rawParams = value.params;
-  keys(rawParams, paramKeys);
-  if (Object.keys(rawParams).length !== paramKeys.size ||
+  const isLegacy = Object.keys(rawParams).length === legacyParamKeys.size &&
+    [...Object.keys(rawParams)].every((key) => legacyParamKeys.has(key));
+  keys(rawParams, isLegacy ? legacyParamKeys : paramKeys);
+  if ((!isLegacy && Object.keys(rawParams).length !== paramKeys.size) ||
       typeof rawParams.shape !== "string" ||
       typeof rawParams.doubleSided !== "boolean" || typeof rawParams.mirrorImage !== "boolean" ||
+      (!isLegacy && typeof rawParams.extendBase !== "boolean") ||
       typeof rawParams.supportColor !== "string" ||
       ["diameter", "height", "totalThickness", "colorDepth", "layerHeight"].some(
         (key) => typeof rawParams[key] !== "number" || !Number.isFinite(rawParams[key]) || Math.abs(rawParams[key] as number) > 10000,
-      )) fail();
-  const params = rawParams as unknown as CoasterParams;
+      ) ||
+      (!isLegacy && (typeof rawParams.cornerRadius !== "number" || !Number.isFinite(rawParams.cornerRadius) || Math.abs(rawParams.cornerRadius) > 10000))) fail();
+  const params = (isLegacy
+    ? { ...rawParams, cornerRadius: rawParams.shape === "roundedRect"
+      ? 0.15 * Math.min(rawParams.diameter as number, rawParams.height as number) : 0, extendBase: false }
+    : rawParams) as unknown as CoasterParams;
   if (validateParams(params).errors.length || !Number.isInteger(value.colorLimit) ||
       (value.colorLimit as number) < 1 || (value.colorLimit as number) > 32) fail();
   validateProjectCanvas(value.canvas);
-  return value as unknown as ProjectFile;
+  return { ...value, params } as unknown as ProjectFile;
 }

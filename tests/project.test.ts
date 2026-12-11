@@ -48,6 +48,13 @@ test("rejects invalid parameters, versions, limits and unknown properties", () =
   assert.throws(() => parseProject('{"version":1,"__proto__":{} }'));
 });
 
+test("loads legacy parameters with the previous rectangle radius and clipped artwork behavior", () => {
+  const { cornerRadius: _cornerRadius, extendBase: _extendBase, ...legacyDefaults } = defaults;
+  const loaded = parse({ ...project(), params: { ...legacyDefaults, shape: "roundedRect", diameter: 100, height: 80 } });
+  assert.equal(loaded.params.cornerRadius, 12);
+  assert.equal(loaded.params.extendBase, false);
+});
+
 test("rejects excessive size, object count, depth and paths", () => {
   assert.throws(() => parseProject(" ".repeat(12 * 1024 * 1024 + 1)));
   assert.throws(() => validateProjectCanvas({ objects: Array.from({ length: 501 }, () => ({ type: "Rect" })) }));

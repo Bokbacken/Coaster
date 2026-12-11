@@ -42,6 +42,14 @@ test("warns about a color layer thinner than one print layer", () => {
   assert.match(validateParams({ ...defaults, colorDepth: 0.1 }).warnings.join(), /thinner/);
 });
 
+test("validates corner radii and warns for double-sided irregular bases", () => {
+  assert.deepEqual(validateParams({ ...defaults, shape: "triangle", doubleSided: true, totalThickness: 1.6 }).warnings
+    .some((warning) => /irregular base/.test(warning)), true);
+  assert.match(validateParams({ ...defaults, shape: "triangle", cornerRadius: 30 }).errors.join(), /Corner radius/);
+  assert.match(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 41 }).errors.join(), /Corner radius/);
+  assert.deepEqual(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 20 }).errors, []);
+});
+
 test("irrelevant rectangle height cannot block other shapes", () => {
   for (const shape of ["circle", "triangle", "cloud"] as const) {
     assert.deepEqual(validateParams({ ...defaults, shape, height: NaN }).errors, []);

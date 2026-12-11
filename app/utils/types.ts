@@ -4,6 +4,8 @@ export interface CoasterParams {
   shape: CoasterShape;
   diameter: number;
   height: number;
+  cornerRadius: number;
+  extendBase: boolean;
   totalThickness: number;
   colorDepth: number;
   layerHeight: number;
@@ -16,6 +18,8 @@ export const defaults: CoasterParams = {
   shape: "circle",
   diameter: 100,
   height: 80,
+  cornerRadius: 12,
+  extendBase: true,
   totalThickness: 1.5,
   colorDepth: 0.6,
   layerHeight: 0.2,
@@ -25,7 +29,10 @@ export const defaults: CoasterParams = {
 };
 
 export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
-export type Stamp = "heart" | "star" | "diamond" | "grid2x2";
+export type Stamp =
+  | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
+  | "dogPaw" | "catPaw" | "rabbitPaw" | "moosePaw"
+  | "dog" | "cat" | "rabbit" | "fox" | "moose" | "fish" | "bird";
 export type FontChoice = "Arial" | "Georgia" | "monospace";
 
 /** Unclipped, transparent design at a fixed 600 × 600 coordinate system. */

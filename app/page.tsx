@@ -11,6 +11,7 @@ import ToolBar from "./components/ToolBar";
 import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
+import { clipartIds, minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -82,14 +83,37 @@ export default function Home() {
               <input id="brush-size" type="range" min="2" max="60" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
             </div>
             <div className="control-section">
-              <h3>Stamp library</h3>
+              <h3>Stamps</h3>
               <div className="stamp-grid">
-                {([["heart", "♥", "Heart"], ["star", "★", "Star"], ["diamond", "◆", "Diamond"], ["grid2x2", "▦", "2 × 2 grid"]] as const).map(([id, icon, name]) => (
-                  <button type="button" className={`stamp-button ${stamp === id && tool === "stamp" ? "active" : ""}`} key={id} title={name} aria-label={`${name} stamp`} aria-pressed={stamp === id && tool === "stamp"} onClick={() => { setStamp(id); setTool("stamp"); }}>{icon}</button>
-                ))}
+                {stampIds.map((id) => {
+                  const graphic = stampGraphics[id];
+                  return (
+                    <button type="button" className={`stamp-button ${stamp === id && tool === "stamp" ? "active" : ""}`} key={id} title={`${graphic.label} stamp`} aria-label={`${graphic.label} stamp`} aria-pressed={stamp === id && tool === "stamp"} onClick={() => { setStamp(id); setTool("stamp"); }}>
+                      <svg viewBox="0 0 100 100" aria-hidden="true">
+                        {graphic.layers.map((layer, index) => <path key={index} d={layer.path} fill={layer.color ?? "currentColor"} />)}
+                      </svg>
+                      <span>{graphic.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-              <label className="range-label" htmlFor="stamp-size">Stamp size <output>{stampSize} px</output></label>
-              <input id="stamp-size" type="range" min="20" max="300" value={stampSize} onChange={(event) => setStampSize(Number(event.target.value))} />
+              <h3 className="clipart-heading">Multicolor animal clipart</h3>
+              <div className="stamp-grid clipart-grid">
+                {clipartIds.map((id) => {
+                  const graphic = stampGraphics[id];
+                  return (
+                    <button type="button" className={`stamp-button ${stamp === id && tool === "stamp" ? "active" : ""}`} key={id} title={`Add ${graphic.label} clipart`} aria-label={`Add ${graphic.label} clipart`} aria-pressed={stamp === id && tool === "stamp"} onClick={() => { setStamp(id); setStampSize((size) => Math.max(minimumStampSize(id, params.diameter), size)); setTool("stamp"); }}>
+                      <svg viewBox="0 0 100 100" aria-hidden="true">
+                        {graphic.layers.map((layer, index) => <path key={index} d={layer.path} fill={layer.color ?? "currentColor"} />)}
+                      </svg>
+                      <span>{graphic.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="range-label" htmlFor="stamp-size">Stamp size <output>{Math.max(minimumStampSize(stamp, params.diameter), stampSize)} px</output></label>
+              <input id="stamp-size" type="range" min={minimumStampSize(stamp, params.diameter)} max="300" value={Math.max(minimumStampSize(stamp, params.diameter), stampSize)} onChange={(event) => setStampSize(Number(event.target.value))} />
+              {stampGraphics[stamp].category === "clipart" && <p className="stamp-print-note">Animal size adapts to coaster diameter to keep details at least 0.4 mm wide.</p>}
             </div>
             <div className="control-section text-controls">
               <div className="text-heading"><h3>Text</h3><button type="button" onClick={() => setTool("text")} aria-pressed={tool === "text"}>Add text</button></div>
