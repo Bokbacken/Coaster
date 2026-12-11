@@ -12,6 +12,7 @@ import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { clipartIds, minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
+import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./utils/canvasSize";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -37,7 +38,11 @@ export default function Home() {
   const [colorLimit, setColorLimit] = useState(12);
   const [filamentPalette, setFilamentPalette] = useState(bambuColors);
   const canvas = useRef<CanvasHandle>(null);
-  const designColors = usedColors(params.supportColor, snapshot?.colors ?? []);
+  const designColors = usedColors(params.supportColor, snapshot?.colors ?? [],
+    params.doubleSided ? [params.coreColor] : []);
+  const maxDimension = params.shape === "roundedRect" ? Math.max(params.diameter, params.height) : params.diameter;
+  const outerMarginMm = Number.isFinite(maxDimension)
+    ? (WORKSPACE_MARGIN * maxDimension / DESIGN_SIZE).toFixed(1) : "—";
   const updateFilamentPalette = useCallback((palette: { name: string; hex: string }[]) => setFilamentPalette(palette), []);
 
   return (
@@ -135,7 +140,7 @@ export default function Home() {
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
-          <div className="canvas-footer"><span><span className="status-dot" /> Autoscaled workspace · 600 × 600</span><span>100% design scale</span></div>
+          <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>
           <div className="shortcut-hint"><kbd>Z</kbd> Undo <kbd>Y</kbd> Redo <kbd>Del</kbd> Delete <kbd>Shift C</kbd> Clear</div>
         </section>
@@ -149,7 +154,7 @@ export default function Home() {
               if (Number.isFinite(value)) setColorLimit(Math.max(1, Math.min(32, Math.round(value))));
             }} /></label>
             <p aria-live="polite" className={designColors.length > colorLimit ? "color-warning" : ""}>
-              {designColors.length} possible colors, including base / {colorLimit} available.
+              {designColors.length} possible colors, including base{params.doubleSided ? " and core" : ""} / {colorLimit} available.
               {designColors.length > colorLimit && " Your design may exceed the limit. Hidden or covered colors may not appear in the export."}
             </p>
             <p>Final printable colors are checked before download.</p>

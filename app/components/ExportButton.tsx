@@ -21,7 +21,7 @@ export default function ExportButton({ snapshot, params, colorLimit, disabled = 
       const { generateCoaster3MF } = await import("../utils/generate3mf");
       const meshes = await meshFromCanvas(snapshot, params);
       if (meshes.length > colorLimit && !window.confirm(
-        `This model contains ${meshes.length} filament colors including the base, exceeding your limit of ${colorLimit}. Export anyway?`,
+        `This model contains ${meshes.length} filament colors including the base${params.doubleSided ? " and core" : ""}, exceeding your limit of ${colorLimit}. Export anyway?`,
       )) {
         setMessage("Export cancelled. Reduce colors or adjust the filament limit.");
         return;

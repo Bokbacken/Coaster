@@ -4,6 +4,7 @@ import { defaults } from "../app/utils/types.ts";
 import { validateParams } from "../app/utils/validators.ts";
 
 test("defaults and the supported dimension boundaries are valid", () => {
+  assert.equal(defaults.totalThickness, 1.6);
   for (const diameter of [50, 100, 200]) {
     assert.deepEqual(validateParams({ ...defaults, diameter }).errors, []);
   }
@@ -16,7 +17,7 @@ test("depth must align with layers and leave a solid base", () => {
 });
 
 test("double-sided design retains two layers of core including boundary tolerance", () => {
-  assert.match(validateParams({ ...defaults, doubleSided: true }).errors.join(), /core/);
+  assert.match(validateParams({ ...defaults, doubleSided: true, totalThickness: 1.4 }).errors.join(), /core/);
   assert.deepEqual(validateParams({ ...defaults, totalThickness: 1.6, doubleSided: true }).errors, []);
   assert.deepEqual(validateParams({ ...defaults, layerHeight: 0.1, doubleSided: true }).errors, []);
 });
@@ -48,6 +49,7 @@ test("validates corner radii and warns for double-sided irregular bases", () => 
   assert.match(validateParams({ ...defaults, shape: "triangle", cornerRadius: 30 }).errors.join(), /Corner radius/);
   assert.match(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 41 }).errors.join(), /Corner radius/);
   assert.deepEqual(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 20 }).errors, []);
+  assert.match(validateParams({ ...defaults, coreColor: "black" }).errors.join(), /core filament/);
 });
 
 test("irrelevant rectangle height cannot block other shapes", () => {

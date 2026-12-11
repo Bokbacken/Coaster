@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { floodFill, normalizeHex, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
+import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../app/utils/canvasSize.ts";
 
 function raster(width: number, height: number) {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) } as ImageData;
@@ -66,6 +67,18 @@ test("flood fill tolerates raster color fringes without crossing other colors", 
   assert(floodFill(image, mask.data, { x: 0, y: 0 }, "#15803D", "#202020", ["#DC2626", "#1E3A8A"]));
   for (let x = 0; x < 3; x++) assert.deepEqual(pixel(image, x, 0), [21, 128, 61, 255]);
   assert.deepEqual(pixel(image, 3, 0), [30, 58, 138, 255]);
+});
+
+test("the bounded margin maps scene coordinates consistently for fill and erase rasters", () => {
+  assert.equal(WORKSPACE_SIZE, DESIGN_SIZE + 2 * WORKSPACE_MARGIN);
+  assert.deepEqual(sceneToWorkspace({ x: 0, y: 0 }), { x: 100, y: 100 });
+  assert.deepEqual(sceneToWorkspace({ x: -WORKSPACE_MARGIN, y: DESIGN_SIZE + WORKSPACE_MARGIN }),
+    { x: 0, y: WORKSPACE_SIZE });
+  const image = raster(WORKSPACE_SIZE, WORKSPACE_SIZE);
+  const mask = new Uint8ClampedArray(WORKSPACE_SIZE * WORKSPACE_SIZE * 4).fill(255);
+  const marginPixel = sceneToWorkspace({ x: -80, y: 300 });
+  assert(floodFill(image, mask, marginPixel, "#DC2626", "#202020", []));
+  assert.deepEqual(pixel(image, marginPixel.x, marginPixel.y), [220, 38, 38, 255]);
 });
 
 test("raster palette retains filament identities and drops erased colors", () => {

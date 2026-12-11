@@ -5,6 +5,7 @@ import ManifoldModule from "manifold-3d";
 import { footprintArea, meshFromRaster, shapePoints } from "../app/utils/geometry.ts";
 import { validateParams } from "../app/utils/validators.ts";
 import { defaults, type ColorMesh, type CoasterParams } from "../app/utils/types.ts";
+import { DESIGN_SIZE, WORKSPACE_SIZE } from "../app/utils/canvasSize.ts";
 
 const manifold = await ManifoldModule({ locateFile: () => resolve("public/manifold.wasm") });
 manifold.setup();
@@ -47,6 +48,27 @@ test("inlays are watertight, disjoint, clipped, and reflected on the back", asyn
   assert(Math.min(...x) > 0);
 });
 
+test("double-sided core color occupies only the supported middle slab", async () => {
+  const width = 16, pixels = new Uint8ClampedArray(width * width * 4);
+  for (let y = 4; y < 9; y++) for (let x = 5; x < 11; x++) pixels.set([255, 0, 0, 255], (y * width + x) * 4);
+  const settings = { ...params, shape: "circle" as const, totalThickness: 1.6, colorDepth: 0.4,
+    coreColor: "#0000FF", extendBase: false };
+  const meshes = await meshFromRaster(pixels, width, width, ["#FF0000"], settings, manifold);
+  assert.deepEqual(meshes.map((mesh) => mesh.color), ["#202020", "#0000FF", "#FF0000"]);
+  const solids = meshes.map(toSolid);
+  try {
+    const area = footprintArea(settings);
+    assert(Math.abs(solids[1].volume() - area * (settings.totalThickness - 2 * settings.colorDepth)) < 0.01);
+    assert(Math.abs(solids.reduce((sum, solid) => sum + solid.volume(), 0) - area * settings.totalThickness) < 0.01);
+    for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
+      const overlap = solids[i].intersect(solids[j]);
+      try { assert(Math.abs(overlap.volume()) < 1e-5); } finally { overlap.delete(); }
+    }
+  } finally { solids.forEach((solid) => solid.delete()); }
+  const sharedCore = await meshFromRaster(pixels, width, width, ["#FF0000"], { ...settings, coreColor: "#FF0000" }, manifold);
+  assert.deepEqual(sharedCore.map((mesh) => mesh.color), ["#202020", "#FF0000"]);
+});
+
 test("empty, base-colored, transparent and diagonally touching artwork", async () => {
   const pixels = new Uint8ClampedArray(4 * 4 * 4);
   pixels.set([255, 0, 0, 255], 0);
@@ -55,7 +77,7 @@ test("empty, base-colored, transparent and diagonally touching artwork", async (
   const result = await meshFromRaster(pixels, 4, 4, ["#ff0000", "#0000ff"], { ...params, shape: "circle", extendBase: false }, manifold);
   assert.deepEqual(result.map((mesh) => mesh.color), ["#202020", "#FF0000"]);
   for (const mesh of result) { const solid = toSolid(mesh); assert(solid.volume() > 0); solid.delete(); }
-  const baseOnly = await meshFromRaster(pixels, 4, 4, ["#ff0000"], { ...params, supportColor: "#FF0000", extendBase: false }, manifold);
+  const baseOnly = await meshFromRaster(pixels, 4, 4, ["#ff0000"], { ...params, supportColor: "#FF0000", coreColor: "#FF0000", extendBase: false }, manifold);
   assert.equal(baseOnly.length, 1);
   const empty = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], params, manifold);
   assert.equal(empty.length, 1);
@@ -111,7 +133,8 @@ test("base extension includes overhanging and base-colored pixels, and rejects d
   const extendedSolids = extended.map(toSolid);
   try {
     const volume = extendedSolids.reduce((sum, solid) => sum + solid.volume(), 0);
-    assert(Math.abs(volume - settings.diameter ** 2 * settings.totalThickness) < 0.01);
+    const workspaceDiameter = settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE;
+    assert(Math.abs(volume - workspaceDiameter ** 2 * settings.totalThickness) < 0.01);
   } finally { extendedSolids.forEach((solid) => solid.delete()); }
   const clipped = await meshFromRaster(pixels, width, width, ["#ff0000"], { ...settings, extendBase: false }, manifold);
   const clippedSolids = clipped.map(toSolid);
@@ -126,12 +149,35 @@ test("base extension includes overhanging and base-colored pixels, and rejects d
   for (let i = 0; i < baseColor.length; i += 4) baseColor.set([32, 32, 32, 255], i);
   const baseExtended = await meshFromRaster(baseColor, width, width, ["#202020"], { ...settings, supportColor: "#202020" }, manifold);
   const baseSolid = toSolid(baseExtended[0]);
-  try { assert(Math.abs(baseSolid.volume() - settings.diameter ** 2 * settings.totalThickness) < 0.01); }
+  try {
+    const workspaceDiameter = settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE;
+    assert(Math.abs(baseSolid.volume() - workspaceDiameter ** 2 * settings.totalThickness) < 0.01);
+  }
   finally { baseSolid.delete(); }
 });
 
+test("the added workspace margin reaches beyond every original canvas edge", async () => {
+  const width = 80, pixels = new Uint8ClampedArray(width * width * 4);
+  for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
+    if (x === width / 2 || y === width / 2) pixels.set([255, 0, 0, 255], (y * width + x) * 4);
+  }
+  const settings = { ...params, shape: "circle" as const, doubleSided: false, extendBase: true };
+  const meshes = await meshFromRaster(pixels, width, width, ["#FF0000"], settings, manifold);
+  const vertices = meshes.flatMap((mesh) => mesh.vertices);
+  const coordinates = { x: [] as number[], y: [] as number[] };
+  for (let i = 0; i < vertices.length; i += 3) {
+    coordinates.x.push(vertices[i]);
+    coordinates.y.push(vertices[i + 1]);
+  }
+  const expectedEdge = settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / 2;
+  assert(Math.abs(Math.min(...coordinates.x) + expectedEdge) < 0.01);
+  assert(Math.abs(Math.max(...coordinates.x) - expectedEdge) < 0.01);
+  assert(Math.abs(Math.min(...coordinates.y) + expectedEdge) < 0.01);
+  assert(Math.abs(Math.max(...coordinates.y) - expectedEdge) < 0.01);
+});
+
 test("the mesher accepts high-resolution vector-rendered snapshots", async () => {
-  const size = 1200;
+  const size = WORKSPACE_SIZE * 2;
   const empty = await meshFromRaster(new Uint8ClampedArray(size * size * 4), size, size, [], params, manifold);
   assert.equal(empty.length, 1);
   await assert.rejects(meshFromRaster(new Uint8ClampedArray(4), size + 1, 1, [], params, manifold), /Invalid raster dimensions/);

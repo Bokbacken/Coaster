@@ -9,6 +9,7 @@ export default function ColorPicker({ color, onChange, id = "draw", title = "Col
   color: string; onChange: (color: string) => void; id?: string; title?: string; palette?: readonly PaletteColor[];
 }) {
   const [recent, setRecent] = useState<string[]>([]);
+  const colorLabel = id === "draw" ? "drawing" : id === "core" ? "core filament" : "base filament";
   const select = (value: string) => {
     const normalized = value.toUpperCase();
     onChange(normalized);
@@ -18,10 +19,10 @@ export default function ColorPicker({ color, onChange, id = "draw", title = "Col
     <div className="control-section">
       <h3>{title}</h3>
       <div className="palette-swatches">{palette.map(({ name, hex }) => (
-        <button type="button" key={hex} title={name} aria-label={`${id === "draw" ? "Draw in" : "Base color"} ${name}`} aria-pressed={color.toUpperCase() === hex} className={`swatch ${color.toUpperCase() === hex ? "selected" : ""}`} style={{ backgroundColor: hex }} onClick={() => select(hex)} />
+        <button type="button" key={hex} title={name} aria-label={`${id === "draw" ? "Draw in" : `${colorLabel} color`} ${name}`} aria-pressed={color.toUpperCase() === hex} className={`swatch ${color.toUpperCase() === hex ? "selected" : ""}`} style={{ backgroundColor: hex }} onClick={() => select(hex)} />
       ))}</div>
-      <div className="custom-color"><input id={`${id}-color`} aria-label={id === "draw" ? "Custom drawing color" : "Custom base color"} type="color" value={color} onChange={(event) => select(event.target.value)} /><label htmlFor={`${id}-color`}><strong>{colorName(color)}</strong><small>{color.toUpperCase()}</small></label></div>
-      <label className="sr-only" htmlFor={`${id}-filament-palette`}>{id === "draw" ? "Filament color" : "Base filament color"}</label>
+      <div className="custom-color"><input id={`${id}-color`} aria-label={`Custom ${colorLabel} color`} type="color" value={color} onChange={(event) => select(event.target.value)} /><label htmlFor={`${id}-color`}><strong>{colorName(color)}</strong><small>{color.toUpperCase()}</small></label></div>
+      <label className="sr-only" htmlFor={`${id}-filament-palette`}>{id === "draw" ? "Filament color" : `${colorLabel} color`}</label>
       <select id={`${id}-filament-palette`} value={palette.some((item) => item.hex === color.toUpperCase()) ? color.toUpperCase() : ""} onChange={(event) => select(event.target.value)}>
         <option value="" disabled>Custom color</option>
         {palette.map(({ name, hex }) => <option key={hex} value={hex}>{name}</option>)}

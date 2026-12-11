@@ -37,5 +37,6 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   }
   if (footprintArea(params) * totalThickness / 1000 >= 100) errors.push("Coaster volume must be below 100 cm³.");
   if (!/^#[0-9a-f]{6}$/i.test(params.supportColor)) errors.push("Choose a valid base color.");
+  if (!/^#[0-9a-f]{6}$/i.test(params.coreColor)) errors.push("Choose a valid core filament color.");
   return { errors, warnings };
 }

@@ -1,10 +1,11 @@
 import type { ColorMesh, CoasterParams, DesignSnapshot } from "./types";
 import { assertValidParams } from "./geometry";
 import { validateParams } from "./validators.ts";
+import { WORKSPACE_SIZE } from "./canvasSize.ts";
 
-export const EXPORT_RASTER_SIZE = 1200;
+export const EXPORT_RASTER_SIZE = WORKSPACE_SIZE * 2;
 
-/** Vector artwork is rasterized at 1200 × 1200 before conversion to mesh geometry. */
+/** Vector artwork is rasterized at 1600 × 1600, including the bounded drawing margin. */
 export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterParams): Promise<ColorMesh[]> {
   assertValidParams(params, validateParams);
   if (!snapshot || typeof snapshot.image !== "string" ||

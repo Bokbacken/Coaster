@@ -12,6 +12,7 @@ export interface CoasterParams {
   doubleSided: boolean;
   mirrorImage: boolean;
   supportColor: string;
+  coreColor: string;
 }
 
 export const defaults: CoasterParams = {
@@ -20,12 +21,13 @@ export const defaults: CoasterParams = {
   height: 80,
   cornerRadius: 12,
   extendBase: true,
-  totalThickness: 1.5,
+  totalThickness: 1.6,
   colorDepth: 0.6,
   layerHeight: 0.2,
   doubleSided: false,
   mirrorImage: false,
   supportColor: "#202020",
+  coreColor: "#202020",
 };
 
 export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
@@ -35,7 +37,7 @@ export type Stamp =
   | "dog" | "cat" | "rabbit" | "fox" | "moose" | "fish" | "bird";
 export type FontChoice = "Arial" | "Georgia" | "monospace";
 
-/** Unclipped, transparent design at a fixed 600 × 600 coordinate system. */
+/** Transparent 800 × 800 workspace capture; the original 600 × 600 design stays centered. */
 export interface DesignSnapshot {
   image: string;
   colors: string[];

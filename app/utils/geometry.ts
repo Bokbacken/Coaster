@@ -1,5 +1,6 @@
 import type { ColorMesh, CoasterParams } from "./types";
 import type { CrossSection, Manifold, ManifoldToplevel } from "manifold-3d";
+import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./canvasSize.ts";
 
 type Point = [number, number];
 const stablePoints = (points: Point[]): Point[] =>
@@ -98,11 +99,11 @@ function rasterContours(labels: Int16Array, width: number, height: number, color
   const contours: Point[][] = [];
   let active = new Map<string, { x0: number; x1: number; y0: number; y1: number }>();
   const emit = ({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: number }) => {
-    let left = (x0 / width * 600 - 300) * scale;
-    let right = (x1 / width * 600 - 300) * scale;
+    let left = (x0 / width * WORKSPACE_SIZE - WORKSPACE_SIZE / 2) * scale;
+    let right = (x1 / width * WORKSPACE_SIZE - WORKSPACE_SIZE / 2) * scale;
     if (flip) [left, right] = [-right, -left];
-    const top = (300 - y0 / height * 600) * scale;
-    const bottom = (300 - y1 / height * 600) * scale;
+    const top = (WORKSPACE_SIZE / 2 - y0 / height * WORKSPACE_SIZE) * scale;
+    const bottom = (WORKSPACE_SIZE / 2 - y1 / height * WORKSPACE_SIZE) * scale;
     contours.push([[left, bottom], [right, bottom], [right, top], [left, top]]);
   };
   for (let y = 0; y < height; y++) {
@@ -148,10 +149,10 @@ function rejectUnsupportedExternalIslands(
     const touchesOutline = flips.map(() => false);
     while (head < tail) {
       const index = queue[head++], x = index % width, y = Math.floor(index / width);
-      const canvasX = (x + 0.5) / width * 600;
-      const canvasY = (y + 0.5) / height * 600;
+      const canvasX = (x + 0.5) / width * WORKSPACE_SIZE - WORKSPACE_MARGIN;
+      const canvasY = (y + 0.5) / height * WORKSPACE_SIZE - WORKSPACE_MARGIN;
       flips.forEach((flip, side) => {
-        const px = flip ? 600 - canvasX : canvasX;
+        const px = flip ? DESIGN_SIZE - canvasX : canvasX;
         if (pointInPolygon([px, canvasY], outline)) touchesOutline[side] = true;
       });
       for (const neighbor of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
@@ -174,7 +175,7 @@ export async function meshFromRaster(
   params: CoasterParams, manifold: ManifoldToplevel,
 ): Promise<ColorMesh[]> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-      width > 1200 || height > 1200 || rgba.length !== width * height * 4) {
+      width > WORKSPACE_SIZE * 2 || height > WORKSPACE_SIZE * 2 || rgba.length !== width * height * 4) {
     throw new Error("Invalid raster dimensions.");
   }
   if (!Array.isArray(colors) || colors.some((color) => typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))) {
@@ -196,12 +197,12 @@ export async function meshFromRaster(
   const allocated: Array<CrossSection | Manifold> = [];
   const own = <T extends CrossSection | Manifold>(object: T): T => { allocated.push(object); return object; };
   try {
-    const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / 600;
+    const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / DESIGN_SIZE;
     const points = shapePoints(params);
     if (params.extendBase) rejectUnsupportedExternalIslands(labels, width, height, points, params);
     // Canvas has downward Y; reversing it also reverses contour winding.
     const outline = own(new manifold.CrossSection([points.map(([x, y]) =>
-      [(x - 300) * scale, (300 - y) * scale] as Point).reverse()]));
+      [(x - DESIGN_SIZE / 2) * scale, (DESIGN_SIZE / 2 - y) * scale] as Point).reverse()]));
     let footprint = outline;
     if (params.extendBase) {
       const exteriorSections: CrossSection[] = [];
@@ -232,9 +233,23 @@ export async function meshFromRaster(
     }
     const full = own(footprint.extrude(params.totalThickness));
     const cut = pieces.length ? own(manifold.Manifold.union(pieces.map((p) => p.solid))) : null;
-    const base = cut ? own(full.subtract(cut)) : full;
-    const solids = [{ color: params.supportColor.toUpperCase(), solid: base }, ...pieces];
-    return solids.filter(({ solid }) => !solid.isEmpty()).map(({ color, solid }) => {
+    let base = cut ? own(full.subtract(cut)) : full;
+    const solids: { color: string; solid: Manifold }[] = [];
+    if (params.doubleSided && params.coreColor.toUpperCase() !== params.supportColor.toUpperCase()) {
+      const coreThickness = params.totalThickness - 2 * params.colorDepth;
+      const core = own(footprint.extrude(coreThickness).translate([0, 0, params.colorDepth]));
+      base = own(base.subtract(core));
+      solids.push({ color: params.coreColor.toUpperCase(), solid: core });
+    }
+    solids.unshift({ color: params.supportColor.toUpperCase(), solid: base });
+    solids.push(...pieces);
+    const grouped = new Map<string, Manifold[]>();
+    for (const { color, solid } of solids) {
+      if (solid.isEmpty()) continue;
+      grouped.set(color, [...(grouped.get(color) ?? []), solid]);
+    }
+    return [...grouped].map(([color, sameColorSolids]) => {
+      const solid = sameColorSolids.length === 1 ? sameColorSolids[0] : own(manifold.Manifold.union(sameColorSolids));
       const mesh = solid.getMesh();
       const parent = Array.from({ length: mesh.vertProperties.length / mesh.numProp }, (_, i) => i);
       const root = (i: number): number => {

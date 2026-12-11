@@ -49,10 +49,19 @@ test("rejects invalid parameters, versions, limits and unknown properties", () =
 });
 
 test("loads legacy parameters with the previous rectangle radius and clipped artwork behavior", () => {
-  const { cornerRadius: _cornerRadius, extendBase: _extendBase, ...legacyDefaults } = defaults;
-  const loaded = parse({ ...project(), params: { ...legacyDefaults, shape: "roundedRect", diameter: 100, height: 80 } });
+  const { cornerRadius: _cornerRadius, extendBase: _extendBase, coreColor: _coreColor, ...legacyDefaults } = defaults;
+  void _cornerRadius;
+  void _extendBase;
+  void _coreColor;
+  const loaded = parse({ ...project(), params: { ...legacyDefaults, shape: "roundedRect", diameter: 100, height: 80, totalThickness: 1.5 } });
   assert.equal(loaded.params.cornerRadius, 12);
   assert.equal(loaded.params.extendBase, false);
+  assert.equal(loaded.params.coreColor, defaults.supportColor);
+  assert.equal(loaded.params.totalThickness, 1.5);
+  const withoutCore = { ...defaults } as Partial<typeof defaults>;
+  delete withoutCore.coreColor;
+  const intermediate = parse({ ...project(), params: withoutCore });
+  assert.equal(intermediate.params.coreColor, defaults.supportColor);
 });
 
 test("rejects excessive size, object count, depth and paths", () => {

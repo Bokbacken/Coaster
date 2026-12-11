@@ -29,7 +29,7 @@ export function colorName(hex: string) {
   return bambuColors.find((color) => color.hex.toLowerCase() === hex.toLowerCase())?.name ?? hex.toUpperCase();
 }
 
-/** Includes the base filament and treats different casing as the same color. */
-export function usedColors(base: string, colors: readonly string[]): string[] {
-  return [...new Set([base, ...colors].map((color) => color.toUpperCase()))];
+/** Includes structural filaments and treats different casing as the same color. */
+export function usedColors(base: string, colors: readonly string[], additional: readonly string[] = []): string[] {
+  return [...new Set([base, ...colors, ...additional].map((color) => color.toUpperCase()))];
 }
