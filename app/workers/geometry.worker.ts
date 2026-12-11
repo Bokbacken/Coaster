@@ -7,7 +7,7 @@ import type { CoasterParams } from "../utils/types";
 const manifoldUrl = new URL("manifold-3d/manifold.js", import.meta.url);
 
 globalThis.onmessage = async (event: MessageEvent<{
-  pixels: Uint8ClampedArray; colors: string[]; params: CoasterParams;
+  pixels: Uint8ClampedArray; width: number; height: number; colors: string[]; params: CoasterParams;
 }>) => {
   try {
     assertValidParams(event.data.params, validateParams);
@@ -16,7 +16,7 @@ globalThis.onmessage = async (event: MessageEvent<{
     ) as typeof import("manifold-3d");
     const manifold = await ManifoldModule({ locateFile: () => "/manifold.wasm" });
     manifold.setup();
-    const meshes = await meshFromRaster(event.data.pixels, 200, 200, event.data.colors, event.data.params, manifold);
+    const meshes = await meshFromRaster(event.data.pixels, event.data.width, event.data.height, event.data.colors, event.data.params, manifold);
     globalThis.postMessage({ meshes });
   } catch (error) {
     globalThis.postMessage({ error: error instanceof Error ? error.message : "Geometry generation failed." });

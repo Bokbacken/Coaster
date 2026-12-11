@@ -24,8 +24,9 @@ export const defaults: CoasterParams = {
   supportColor: "#202020",
 };
 
-export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp";
+export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
 export type Stamp = "heart" | "star" | "diamond" | "grid2x2";
+export type FontChoice = "Arial" | "Georgia" | "monospace";
 
 /** Unclipped, transparent design at a fixed 600 × 600 coordinate system. */
 export interface DesignSnapshot {

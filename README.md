@@ -19,6 +19,7 @@ Open http://localhost:3000. Production: `npm run build && npm start`.
 - Draw with a pencil, two-click line, drag rectangle/circle or smooth spline. A spline needs at least five clicks; right-click or use **Finish spline** to complete it.
 - Fill a connected region, erase an area, or place a heart, star, diamond or 2×2 grid from the stamp library. Select objects to move, scale and rotate.
 - Pick a filament palette color or any custom color. Recent colors are kept for the current session.
+- Add text in the Text settings, choose a typeface and physical size, then click the coaster to place it. Select placed text to move, rotate or resize it. Turn on **Follow coaster top edge** to curve letters along the outline; set the gap from the outside of the letters to the edge in millimetres. Curved text is placed as grouped letters and is no longer editable as a single text string.
 - Use **Z** / **Y** to undo/redo, **Delete** to remove a selection, and **Shift+C** to clear. Shortcuts do not interfere with typing in controls.
 - Set thickness, color depth and layer height. Color depth must be a whole number of print layers and leave a base; two-sided designs must retain at least two core layers. The volume limit is 100 cm³, calculated from the same footprint used for meshing.
 - The live top-down preview shows clipping, base color and mirrored/two-sided artwork. **Export as 3MF** downloads a multi-part model; an empty design exports just the base.
@@ -28,7 +29,7 @@ All work stays in browser memory. Reloading the page discards the design. Saving
 
 ## Export details and v1 limits
 
-The Fabric artwork is rasterized at **200 × 200 pixels** before meshing (0.5 mm per pixel on a 100 mm coaster). Very fine details below a pixel may disappear; the preview shows the original artwork, not a sliced mesh. Anti-aliasing is mapped back to the chosen palette, so export does not create hundreds of incidental filament colors. Fill and eraser operations become raster objects; the rest of the design remains editable vectors. Mesh generation runs in a Web Worker so the interface remains responsive.
+3MF is a **triangle mesh format**, not a vector-drawing format. Coaster Studio renders vector artwork to a **1200 × 1200** transparent image before meshing (about 0.083 mm per pixel on a 100 mm coaster), six times finer per direction than the previous export. This reduces visible stair-stepping; especially tiny details can still disappear, and meshes are still approximations rather than infinitely scalable vectors. Fill and eraser operations are raster objects; the other drawing objects stay editable in the canvas. Mesh generation runs in a Web Worker to keep the interface responsive.
 
 Manifold WASM clips each color region to the footprint, extrudes the inlays, and subtracts them from the base. Colors have no overlapping printable volumes. Equal colors share one filament/mesh, including the base color. The total thickness includes the inlays. Mirroring flips artwork horizontally; double-sided mode repeats it on the bottom with an X reflection.
 

@@ -101,7 +101,7 @@ export async function meshFromRaster(
   params: CoasterParams, manifold: ManifoldToplevel,
 ): Promise<ColorMesh[]> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-      width > 256 || height > 256 || rgba.length !== width * height * 4) {
+      width > 1200 || height > 1200 || rgba.length !== width * height * 4) {
     throw new Error("Invalid raster dimensions.");
   }
   if (!Array.isArray(colors) || colors.some((color) => typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))) {

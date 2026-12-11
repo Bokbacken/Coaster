@@ -6,7 +6,8 @@ import { shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { stampPaths } from "../utils/stamps";
-import type { CanvasHandle, CoasterParams, DesignSnapshot, Stamp, Tool } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool } from "../utils/types";
+import { layoutGlyphs, upperEdgePath } from "../utils/textGeometry";
 
 export interface Props {
   params: CoasterParams;
@@ -15,6 +16,11 @@ export interface Props {
   brushSize: number;
   stamp: Stamp;
   stampSize: number;
+  textValue: string;
+  textSizeMm: number;
+  textFont: FontChoice;
+  curvedText: boolean;
+  textInsetMm: number;
   disabled?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
@@ -25,6 +31,7 @@ type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
 type ColoredObject = FabricObject & { coasterPalette?: string[]; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = 600;
+const EXPORT_SCALE = 2;
 
 const hints: Record<Tool, string> = {
   select: "Select an object to move, resize, or rotate it. Delete removes the selection.",
@@ -36,6 +43,7 @@ const hints: Record<Tool, string> = {
   fill: "Click a connected color region within the outline. Fill flattens the design; undo restores objects.",
   eraser: "Drag to erase to transparency. Erasing flattens the current design; undo restores objects.",
   stamp: "Click to place a stamp. Use Select to move, resize, or rotate it.",
+  text: "Click the coaster to place text. Select it afterward to rotate, move, or resize.",
 };
 
 const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(props, ref) {
@@ -132,10 +140,14 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         width: SIZE, height: SIZE, left: 0, top: 0,
         filter: (object) => !object.excludeFromExport,
       });
+      const exportRaster = () => c.toCanvasElement(EXPORT_SCALE, {
+        width: SIZE, height: SIZE, left: 0, top: 0,
+        filter: (object) => !object.excludeFromExport,
+      });
       const emit = (action: string) => {
         if (disposed) return;
         propsRef.current.onChange({
-          image: raster().toDataURL("image/png"),
+          image: exportRaster().toDataURL("image/png"),
           colors: palette(),
           objectCount: objects().length,
           lastAction: action,
@@ -351,6 +363,65 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         setError("");
         if (tool === "fill") {
           try { fill(point); } catch { setError("The region could not be filled. Please try again."); }
+          return;
+        }
+        if (tool === "text") {
+          const value = propsRef.current.textValue.trim();
+          if (!value) {
+            setError("Enter some text in the Text settings first.");
+            return;
+          }
+          const settings = propsRef.current;
+          if (!Number.isFinite(settings.textSizeMm) || settings.textSizeMm < 2 || settings.textSizeMm > 20) {
+            setError("Text size must be between 2 and 20 mm.");
+            return;
+          }
+          if (settings.curvedText &&
+              (!Number.isFinite(settings.textInsetMm) || settings.textInsetMm < 0 || settings.textInsetMm > 20)) {
+            setError("Text inset must be between 0 and 20 mm.");
+            return;
+          }
+          const mmPerPixel = Math.max(settings.params.diameter,
+            settings.params.shape === "roundedRect" ? settings.params.height : settings.params.diameter) / SIZE;
+          const fontSize = settings.textSizeMm / mmPerPixel;
+          const fill = selectedColor();
+          let object: FabricObject;
+          if (settings.curvedText) {
+            const characters = Array.from(value.replace(/\s+/g, " "));
+            const glyphs = characters.map((character) => new fabric.Text(character, {
+              fontSize, fontFamily: settings.textFont, fill,
+              originX: "center", originY: "center",
+            }));
+            const layout = layoutGlyphs(
+              upperEdgePath(shapePoints(settings.params)),
+              glyphs.map((glyph) => glyph.width),
+              [point.x, point.y],
+              (settings.textInsetMm + settings.textSizeMm / 2) / mmPerPixel,
+            );
+            if (!layout) {
+              setError("This text is too long to fit along the top edge. Try a smaller size or shorter text.");
+              return;
+            }
+            glyphs.forEach((glyph, index) => glyph.set({
+              left: layout[index].x,
+              top: layout[index].y,
+              angle: layout[index].angle,
+            }));
+            object = new fabric.Group(glyphs);
+          } else {
+            object = new fabric.Textbox(value, {
+              left: point.x,
+              top: point.y,
+              width: Math.max(1, Math.min(420, SIZE - point.x)),
+              fontSize,
+              fontFamily: settings.textFont,
+              fill,
+              splitByGrapheme: true,
+            });
+          }
+          c.add(object);
+          configure();
+          commit(settings.curvedText ? "Place curved text" : "Place text");
           return;
         }
         if (tool === "stamp") {

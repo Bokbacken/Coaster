@@ -86,3 +86,10 @@ test("all outlines have valid solids and invalid inputs are rejected", async () 
   await assert.rejects(meshFromRaster(new Uint8ClampedArray(4), 1, 1, ["red"], params, manifold));
   assert(validateParams({ ...params, colorDepth: 2 }).errors.length > 0);
 });
+
+test("the mesher accepts high-resolution vector-rendered snapshots", async () => {
+  const size = 1200;
+  const empty = await meshFromRaster(new Uint8ClampedArray(size * size * 4), size, size, [], params, manifold);
+  assert.equal(empty.length, 1);
+  await assert.rejects(meshFromRaster(new Uint8ClampedArray(4), size + 1, 1, [], params, manifold), /Invalid raster dimensions/);
+});

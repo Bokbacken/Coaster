@@ -2,7 +2,9 @@ import type { ColorMesh, CoasterParams, DesignSnapshot } from "./types";
 import { assertValidParams } from "./geometry";
 import { validateParams } from "./validators.ts";
 
-/** Rasterization is capped at 200 × 200 pixels to bound export complexity. */
+export const EXPORT_RASTER_SIZE = 1200;
+
+/** Vector artwork is rasterized at 1200 × 1200 before conversion to mesh geometry. */
 export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterParams): Promise<ColorMesh[]> {
   assertValidParams(params, validateParams);
   if (!snapshot || typeof snapshot.image !== "string" ||
@@ -15,15 +17,15 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
     image.onerror = () => reject(new Error("Could not decode the design PNG."));
     image.src = snapshot.image;
   });
-  if (image.naturalWidth !== 600 || image.naturalHeight !== 600) {
-    throw new Error("The design PNG must be 600 × 600 pixels.");
+  if (image.naturalWidth !== EXPORT_RASTER_SIZE || image.naturalHeight !== EXPORT_RASTER_SIZE) {
+    throw new Error(`The design PNG must be ${EXPORT_RASTER_SIZE} × ${EXPORT_RASTER_SIZE} pixels.`);
   }
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 200;
+  canvas.width = canvas.height = EXPORT_RASTER_SIZE;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("Canvas is unavailable.");
-  context.drawImage(image, 0, 0, 200, 200);
-  const pixels = context.getImageData(0, 0, 200, 200).data;
+  context.drawImage(image, 0, 0, EXPORT_RASTER_SIZE, EXPORT_RASTER_SIZE);
+  const pixels = context.getImageData(0, 0, EXPORT_RASTER_SIZE, EXPORT_RASTER_SIZE).data;
   const worker = new Worker(new URL("../workers/geometry.worker.ts", import.meta.url), { type: "module" });
   return new Promise<ColorMesh[]>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -45,7 +47,7 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
       reject(new Error("Geometry worker returned an invalid response."));
     };
     try {
-      worker.postMessage({ pixels, colors: snapshot.colors, params }, [pixels.buffer]);
+      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params }, [pixels.buffer]);
     } catch (error) {
       finish();
       reject(error);

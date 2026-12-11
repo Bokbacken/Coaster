@@ -10,6 +10,7 @@ const tools: { id: Tool; icon: string; label: string; hint: string }[] = [
   { id: "fill", icon: "◕", label: "Fill", hint: "Fill a connected color region" },
   { id: "eraser", icon: "⌫", label: "Eraser", hint: "Erase an area to reveal the base" },
   { id: "stamp", icon: "✦", label: "Stamp", hint: "Click to place the selected stamp" },
+  { id: "text", icon: "T", label: "Text", hint: "Place text; select it afterward to rotate or resize" },
 ];
 
 export default function ToolBar({ tool, onToolChange }: { tool: Tool; onToolChange: (tool: Tool) => void }) {

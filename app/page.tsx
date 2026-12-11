@@ -7,7 +7,7 @@ import ExportButton from "./components/ExportButton";
 import ParameterPanel from "./components/ParameterPanel";
 import Preview3D from "./components/Preview3D";
 import ToolBar from "./components/ToolBar";
-import { defaults, type CanvasHandle, type DesignSnapshot, type Stamp, type Tool } from "./utils/types";
+import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -21,6 +21,11 @@ export default function Home() {
   const [brushSize, setBrushSize] = useState(12);
   const [stamp, setStamp] = useState<Stamp>("heart");
   const [stampSize, setStampSize] = useState(100);
+  const [textValue, setTextValue] = useState("Coaster Studio");
+  const [textSizeMm, setTextSizeMm] = useState(5);
+  const [textFont, setTextFont] = useState<FontChoice>("Arial");
+  const [curvedText, setCurvedText] = useState(false);
+  const [textInsetMm, setTextInsetMm] = useState(4);
   const [snapshot, setSnapshot] = useState<DesignSnapshot | null>(null);
   const [history, setHistory] = useState([false, false]);
   const [busy, setBusy] = useState(false);
@@ -54,6 +59,16 @@ export default function Home() {
               <label className="range-label" htmlFor="stamp-size">Stamp size <output>{stampSize} px</output></label>
               <input id="stamp-size" type="range" min="20" max="300" value={stampSize} onChange={(event) => setStampSize(Number(event.target.value))} />
             </div>
+            <div className="control-section text-controls">
+              <div className="text-heading"><h3>Text</h3><button type="button" onClick={() => setTool("text")} aria-pressed={tool === "text"}>Add text</button></div>
+              <label className="sr-only" htmlFor="design-text">Text to place</label>
+              <textarea id="design-text" rows={2} maxLength={80} value={textValue} onChange={(event) => setTextValue(event.target.value)} placeholder="Write something…" />
+              <label className="number-control" htmlFor="text-font">Typeface<select id="text-font" value={textFont} onChange={(event) => setTextFont(event.target.value as FontChoice)}><option>Arial</option><option>Georgia</option><option>monospace</option></select></label>
+              <label className="number-control" htmlFor="text-size">Size<input id="text-size" type="number" min={2} max={20} step={0.5} value={textSizeMm} onChange={(event) => setTextSizeMm(Number(event.target.value))} /><span>mm</span></label>
+              <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => setCurvedText(event.target.checked)} /><span>Follow coaster top edge</span></label>
+              {curvedText && <label className="number-control" htmlFor="text-inset">Gap from edge<input id="text-inset" type="number" min={0} max={20} step={0.5} value={textInsetMm} onChange={(event) => setTextInsetMm(Number(event.target.value))} /><span>mm</span></label>}
+              <p className="text-help">{curvedText ? "Text follows the top edge; the gap is measured from the outside of the letters." : "Click the canvas to place. Select the text to move, rotate or resize it."}</p>
+            </div>
             <div className="history-buttons">
               <button type="button" disabled={!history[0]} onClick={() => canvas.current?.undo()} title="Undo (Z)">↶ Undo</button>
               <button type="button" disabled={!history[1]} onClick={() => canvas.current?.redo()} title="Redo (Y)">↷ Redo</button>
@@ -66,7 +81,7 @@ export default function Home() {
         <section className="drawing-panel" aria-label="Design workspace">
           <div className="canvas-heading"><div><span className="eyebrow">YOUR NEXT FAVORITE COASTER</span><h2>From a spark to a sip.</h2></div><span className="badge">Design canvas</span></div>
           <div className="canvas-stage" style={{ pointerEvents: busy ? "none" : undefined }} aria-busy={busy}>
-            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
+            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> Autoscaled workspace · 600 × 600</span><span>100% design scale</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>
