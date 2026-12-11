@@ -43,7 +43,7 @@ const numeric = new Set([
 const boolean = new Set([
   "flipX", "flipY", "visible", "strokeUniform", "counterClockwise", "underline",
   "overline", "linethrough", "splitByGrapheme", "imageSmoothing", "subTargetCheck",
-  "interactive", "selectable", "evented",
+  "interactive", "selectable", "evented", "throughColor",
 ]);
 const enums: Record<string, readonly string[]> = {
   originX: ["left", "center", "right"], originY: ["top", "center", "bottom"],
@@ -136,7 +136,7 @@ export function validateProjectCanvas(canvas: unknown): unknown {
       validatePng(value.src);
       if (value.crossOrigin !== undefined && value.crossOrigin !== null) fail();
       if (value.filters !== undefined && (!Array.isArray(value.filters) || value.filters.length !== 0)) fail();
-    } else if (value.src !== undefined || value.crossOrigin !== undefined || value.filters !== undefined || value.resizeFilter !== undefined) fail();
+    } else if (value.src !== undefined || value.crossOrigin !== undefined || value.filters !== undefined || value.resizeFilter !== undefined || value.throughColor !== undefined) fail();
     if (value.type === "Path") {
       if (!Array.isArray(value.path) || (commands += value.path.length) > MAX_PATH_COMMANDS) fail();
       for (const segment of value.path) {

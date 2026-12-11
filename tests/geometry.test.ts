@@ -20,6 +20,84 @@ function toSolid(mesh: ColorMesh) {
   }));
 }
 
+test("through-color images span aligned faces and surface inlays replace their volume", async () => {
+  const width = 16;
+  const surface = new Uint8ClampedArray(width * width * 4);
+  const through = new Uint8ClampedArray(surface.length);
+  for (let y = 5; y < 9; y++) for (let x = 4; x < 7; x++) through.set([255, 0, 0, 255], (y * width + x) * 4);
+  // Surface paint overlaps part of the image, including a support-colored pixel.
+  surface.set([0, 0, 255, 255], (6 * width + 5) * 4);
+  surface.set([32, 32, 32, 255], (7 * width + 5) * 4);
+  for (const doubleSided of [false, true]) for (const mirrorImage of [false, true]) {
+    const settings = { ...params, shape: "circle" as const, extendBase: false, doubleSided, mirrorImage, coreColor: "#00FF00" };
+    const meshes = await meshFromRaster(surface, width, width, ["#0000FF", "#202020"], settings, manifold,
+      { pixels: through, colors: ["#FF0000"] });
+    const solids = meshes.map(toSolid);
+    try {
+      for (const solid of solids) assert(solid.volume() > 0);
+      for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
+        const overlap = solids[i].intersect(solids[j]);
+        try { assert(Math.abs(overlap.volume()) < 1e-5); } finally { overlap.delete(); }
+      }
+      assert(Math.abs(solids.reduce((sum, solid) => sum + solid.volume(), 0) -
+        footprintArea(settings) * settings.totalThickness) < 0.02);
+      const red = meshes.find((mesh) => mesh.color === "#FF0000")!;
+      const redSolid = solids[meshes.indexOf(red)];
+      const pixelArea = (settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / width) ** 2;
+      assert(Math.abs(redSolid.volume() - pixelArea * (12 * settings.totalThickness - 2 * settings.colorDepth)) < 0.01);
+      const redX = red.vertices.filter((_, i) => i % 3 === 0);
+      const redZ = red.vertices.filter((_, i) => i % 3 === 2);
+      assert(mirrorImage ? Math.min(...redX) > 0 : Math.max(...redX) < 0);
+      assert(Math.abs(Math.min(...redZ)) < 1e-6);
+      assert(Math.abs(Math.max(...redZ) - settings.totalThickness) < 1e-5);
+      const blue = meshes.find((mesh) => mesh.color === "#0000FF")!;
+      const blueZ = blue.vertices.filter((_, i) => i % 3 === 2);
+      assert(Math.max(...blueZ) - Math.min(...blueZ) <= settings.totalThickness + 1e-5);
+      if (!doubleSided) assert(Math.min(...blueZ) >= settings.totalThickness - settings.colorDepth - 1e-5);
+    } finally { solids.forEach((solid) => solid.delete()); }
+  }
+});
+
+test("support-colored through pixels replace a differently colored core", async () => {
+  const pixels = new Uint8ClampedArray(16 * 16 * 4);
+  for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) pixels.set([32, 32, 32, 255], (y * 16 + x) * 4);
+  const settings = { ...params, extendBase: false, coreColor: "#00FF00" };
+  const meshes = await meshFromRaster(new Uint8ClampedArray(pixels.length), 16, 16, [], settings, manifold,
+    { pixels, colors: ["#202020"] });
+  const base = toSolid(meshes.find((mesh) => mesh.color === "#202020")!);
+  const core = toSolid(meshes.find((mesh) => mesh.color === "#00FF00")!);
+  try {
+    assert.deepEqual(meshes.map((mesh) => mesh.color), ["#202020", "#00FF00"]);
+    const imageArea = 16 * (settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / 16) ** 2;
+    const expectedCore = (footprintArea(settings) - imageArea) * (settings.totalThickness - 2 * settings.colorDepth);
+    assert(Math.abs(core.volume() - expectedCore) < 0.01);
+    assert(Math.abs(base.volume() + core.volume() - footprintArea(settings) * settings.totalThickness) < 0.01);
+    const overlap = base.intersect(core);
+    try { assert(Math.abs(overlap.volume()) < 1e-5); } finally { overlap.delete(); }
+  } finally { base.delete(); core.delete(); }
+});
+
+test("base-colored surfaces reserve inlays without exporting duplicate base solids", async () => {
+  const width = 16, surface = new Uint8ClampedArray(width * width * 4);
+  const through = new Uint8ClampedArray(surface.length);
+  for (let y = 5; y < 9; y++) for (let x = 5; x < 9; x++) {
+    surface.set([32, 32, 32, 255], (y * width + x) * 4);
+    through.set([255, 0, 0, 255], (y * width + x) * 4);
+  }
+  const settings = { ...params, doubleSided: false, extendBase: false };
+  const meshes = await meshFromRaster(surface, width, width, ["#202020"], settings, manifold,
+    { pixels: through, colors: ["#FF0000"] });
+  assert.deepEqual(meshes.map((mesh) => mesh.color), ["#202020", "#FF0000"]);
+  const [base, red] = meshes.map(toSolid);
+  try {
+    const imageArea = 16 * (settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / width) ** 2;
+    assert(Math.abs(red.volume() - imageArea * (settings.totalThickness - settings.colorDepth)) < 0.01);
+    assert(Math.abs(base.volume() + red.volume() - footprintArea(settings) * settings.totalThickness) < 0.01);
+    const overlap = base.intersect(red);
+    try { assert(Math.abs(overlap.volume()) < 1e-5); } finally { overlap.delete(); }
+  } finally { base.delete(); red.delete(); }
+});
+
 test("inlays are watertight, disjoint, clipped, and reflected on the back", async () => {
   const width = 16, pixels = new Uint8ClampedArray(width * width * 4);
   for (let y = 3; y < 9; y++) for (let x = 2; x < 6; x++) pixels.set([252, 5, 5, 255], (y * width + x) * 4);

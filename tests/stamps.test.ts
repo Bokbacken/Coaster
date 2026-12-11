@@ -16,9 +16,10 @@ test("animal tracks are individually designed and do not share a generic silhoue
   ]);
 });
 
-test("animal clipart is original multi-color grouped vector artwork with printable minimum size", () => {
-  assert.equal(minimumStampSize("dog", 40), 200);
-  assert.equal(minimumStampSize("dog", 100), 100);
+test("available clipart is limited to fish and bird, with printable grouped color layers", () => {
+  assert.deepEqual(clipartIds, ["fish", "bird"]);
+  assert.equal(minimumStampSize("fish", 40), 200);
+  assert.equal(minimumStampSize("fish", 100), 100);
   for (const id of clipartIds) {
     const graphic = stampGraphics[id];
     assert.equal(graphic.category, "clipart");
@@ -36,8 +37,8 @@ test("stamp and clipart groups survive project validation with their separate co
   );
   const canvas = validateProjectCanvas({ version: "7.4.0", objects }) as { objects: unknown[] };
   assert.equal(canvas.objects.length, stampIds.length + clipartIds.length);
-  const animals = canvas.objects.slice(stampIds.length) as { objects: { fill: string }[] }[];
-  for (const animal of animals) {
+  const clipart = canvas.objects.slice(stampIds.length) as { objects: { fill: string }[] }[];
+  for (const animal of clipart) {
     assert.ok(new Set(animal.objects.map((layer) => layer.fill)).size >= 3);
   }
 });

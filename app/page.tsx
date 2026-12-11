@@ -62,9 +62,9 @@ export default function Home() {
           setColorLimit(limit);
           setTool("select");
         }}
-        onImport={async (image, colors) => {
+        onImport={async (image, colors, throughColor) => {
           if (!canvas.current) throw new Error("The editor is not ready yet.");
-          await canvas.current.addImportedImage(image, colors);
+          await canvas.current.addImportedImage(image, colors, throughColor);
           setTool("select");
         }}
         onPaletteChange={updateFilamentPalette}
@@ -102,7 +102,7 @@ export default function Home() {
                   );
                 })}
               </div>
-              <h3 className="clipart-heading">Multicolor animal clipart</h3>
+              <h3 className="clipart-heading">Fish and bird clipart</h3>
               <div className="stamp-grid clipart-grid">
                 {clipartIds.map((id) => {
                   const graphic = stampGraphics[id];

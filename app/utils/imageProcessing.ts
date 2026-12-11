@@ -3,6 +3,8 @@ export type ImageProcessingOptions = {
   alphaThreshold?: number;
   removeWhite?: boolean;
   whiteThreshold?: number;
+  transparentColor?: readonly [number, number, number, number];
+  colorTolerance?: number;
   strengthen?: number;
 };
 
@@ -19,7 +21,7 @@ const luminance = (r: number, g: number, b: number) => 299 * r + 587 * g + 114 *
 
 /**
  * Reduce an image to opaque palette colors and transparent pixels. Input is not mutated.
- * White removal applies to every pixel, not just pixels connected to the image edge.
+ * White and RGBA color removal apply before quantization to every matching pixel.
  */
 export function processImage(image: PixelImage, options: ImageProcessingOptions): PixelImage & { colors: string[] } {
   const { width, height } = image;
@@ -30,13 +32,17 @@ export function processImage(image: PixelImage, options: ImageProcessingOptions)
   const maxColors = clamp(options.maxColors, 1, 16);
   const alphaThreshold = clamp(options.alphaThreshold ?? 128, 1, 255);
   const whiteThreshold = clamp(options.whiteThreshold ?? 245, 0, 255);
+  const transparentColor = options.transparentColor?.map((channel) => clamp(channel, 0, 255));
+  const colorTolerance = clamp(options.colorTolerance ?? 0, 0, 255);
   const bins = new Map<number, Bin>();
   const keys = new Int32Array(width * height).fill(-1);
   for (let i = 0; i < keys.length; i++) {
     const p = i * 4;
     const r = image.data[p], g = image.data[p + 1], b = image.data[p + 2];
     if (image.data[p + 3] < alphaThreshold ||
-        (options.removeWhite && r >= whiteThreshold && g >= whiteThreshold && b >= whiteThreshold)) continue;
+        (options.removeWhite && r >= whiteThreshold && g >= whiteThreshold && b >= whiteThreshold) ||
+        (transparentColor && transparentColor.every((channel, offset) =>
+          Math.abs(image.data[p + offset] - channel) <= colorTolerance))) continue;
     const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
     keys[i] = key;
     const bin = bins.get(key);

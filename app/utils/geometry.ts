@@ -173,33 +173,53 @@ function rejectUnsupportedExternalIslands(
 export async function meshFromRaster(
   rgba: Uint8ClampedArray, width: number, height: number, colors: string[],
   params: CoasterParams, manifold: ManifoldToplevel,
+  throughColor?: { pixels: Uint8ClampedArray; colors: string[] },
 ): Promise<ColorMesh[]> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       width > WORKSPACE_SIZE * 2 || height > WORKSPACE_SIZE * 2 || rgba.length !== width * height * 4) {
     throw new Error("Invalid raster dimensions.");
   }
-  if (!Array.isArray(colors) || colors.some((color) => typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))) {
-    throw new Error("Design colors must be six-digit hex colors.");
-  }
-  const palette = [...new Set(colors.map((color) => color.toUpperCase()))];
-  if (palette.length > 32767) throw new Error("Too many design colors.");
-  const rgb = palette.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
-  const labels = new Int16Array(width * height).fill(-1);
-  for (let p = 0; p < labels.length; p++) {
-    if (rgba[p * 4 + 3] < 128 || !palette.length) continue;
-    let best = Infinity, index = -1;
-    for (let i = 0; i < rgb.length; i++) {
-      const d = rgb[i].reduce((sum, component, channel) => sum + (component - rgba[p * 4 + channel]) ** 2, 0);
-      if (d < best) { best = d; index = i; }
+  const labelRaster = (pixels: Uint8ClampedArray, inputColors: string[]) => {
+    if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== width * height * 4) {
+      throw new Error("Invalid raster dimensions.");
     }
-    labels[p] = index;
-  }
+    if (!Array.isArray(inputColors) || inputColors.some((color) => typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))) {
+      throw new Error("Design colors must be six-digit hex colors.");
+    }
+    const palette = [...new Set(inputColors.map((color) => color.toUpperCase()))];
+    if (palette.length > 32767) throw new Error("Too many design colors.");
+    const rgb = palette.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+    const labels = new Int16Array(width * height).fill(-1);
+    for (let p = 0; p < labels.length; p++) {
+      if (pixels[p * 4 + 3] < 128 || !palette.length) continue;
+      let best = Infinity, index = -1;
+      for (let i = 0; i < rgb.length; i++) {
+        const d = rgb[i].reduce((sum, component, channel) => sum + (component - pixels[p * 4 + channel]) ** 2, 0);
+        if (d < best) { best = d; index = i; }
+      }
+      labels[p] = index;
+    }
+    return { palette, labels };
+  };
+  const { palette, labels } = labelRaster(rgba, colors);
+  const through = throughColor ? labelRaster(throughColor.pixels, throughColor.colors) : undefined;
   const allocated: Array<CrossSection | Manifold> = [];
   const own = <T extends CrossSection | Manifold>(object: T): T => { allocated.push(object); return object; };
   try {
     const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / DESIGN_SIZE;
     const points = shapePoints(params);
-    if (params.extendBase) rejectUnsupportedExternalIslands(labels, width, height, points, params);
+    if (params.extendBase) {
+      for (const bottom of params.doubleSided ? [false, true] : [false]) {
+        const combined = new Int16Array(labels.length).fill(-1);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const index = y * width + x;
+          const surfaceIndex = y * width + (params.mirrorImage !== bottom ? width - 1 - x : x);
+          const throughIndex = y * width + (params.mirrorImage ? width - 1 - x : x);
+          if (labels[surfaceIndex] >= 0 || (through && through.labels[throughIndex] >= 0)) combined[index] = 0;
+        }
+        rejectUnsupportedExternalIslands(combined, width, height, points, { ...params, doubleSided: false, mirrorImage: false });
+      }
+    }
     // Canvas has downward Y; reversing it also reverses contour winding.
     const outline = own(new manifold.CrossSection([points.map(([x, y]) =>
       [(x - DESIGN_SIZE / 2) * scale, (DESIGN_SIZE / 2 - y) * scale] as Point).reverse()]));
@@ -211,6 +231,10 @@ export async function meshFromRaster(
         const contours = rasterContours(labels, width, height, i, scale, flip);
         if (contours.length) exteriorSections.push(own(new manifold.CrossSection(contours)));
       }
+      if (through) for (let i = 0; i < through.palette.length; i++) {
+        const contours = rasterContours(through.labels, width, height, i, scale, params.mirrorImage);
+        if (contours.length) exteriorSections.push(own(new manifold.CrossSection(contours)));
+      }
       if (exteriorSections.length) footprint = own(manifold.CrossSection.union([outline, ...exteriorSections]));
       if (footprint.area() * params.totalThickness / 1000 >= 100) {
         throw new Error("The extended coaster volume must be below 100 cm³.");
@@ -218,7 +242,7 @@ export async function meshFromRaster(
     }
     const pieces: { color: string; solid: Manifold }[] = [];
     for (let i = 0; i < palette.length; i++) {
-      if (palette[i] === params.supportColor.toUpperCase()) continue;
+      if (!through && palette[i] === params.supportColor.toUpperCase()) continue;
       const sides: Manifold[] = [];
       for (const bottom of params.doubleSided ? [false, true] : [false]) {
         const contours = rasterContours(labels, width, height, i, scale, params.mirrorImage !== bottom);
@@ -231,13 +255,25 @@ export async function meshFromRaster(
       }
       if (sides.length) pieces.push({ color: palette[i], solid: sides.length === 1 ? sides[0] : own(manifold.Manifold.union(sides)) });
     }
+    const surfaceCut = pieces.length ? own(manifold.Manifold.union(pieces.map((piece) => piece.solid))) : null;
+    if (through) for (let i = 0; i < through.palette.length; i++) {
+      const contours = rasterContours(through.labels, width, height, i, scale, params.mirrorImage);
+      if (!contours.length) continue;
+      const region = own(new manifold.CrossSection(contours));
+      const clipped = own(region.intersect(footprint));
+      if (clipped.isEmpty()) continue;
+      let solid = own(clipped.extrude(params.totalThickness));
+      if (surfaceCut) solid = own(solid.subtract(surfaceCut));
+      if (!solid.isEmpty()) pieces.push({ color: through.palette[i], solid });
+    }
     const full = own(footprint.extrude(params.totalThickness));
     const cut = pieces.length ? own(manifold.Manifold.union(pieces.map((p) => p.solid))) : null;
     let base = cut ? own(full.subtract(cut)) : full;
     const solids: { color: string; solid: Manifold }[] = [];
     if (params.doubleSided && params.coreColor.toUpperCase() !== params.supportColor.toUpperCase()) {
       const coreThickness = params.totalThickness - 2 * params.colorDepth;
-      const core = own(footprint.extrude(coreThickness).translate([0, 0, params.colorDepth]));
+      let core = own(footprint.extrude(coreThickness).translate([0, 0, params.colorDepth]));
+      if (cut) core = own(core.subtract(cut));
       base = own(base.subtract(core));
       solids.push({ color: params.coreColor.toUpperCase(), solid: core });
     }

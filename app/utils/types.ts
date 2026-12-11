@@ -34,13 +34,16 @@ export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" |
 export type Stamp =
   | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
   | "dogPaw" | "catPaw" | "rabbitPaw" | "moosePaw"
-  | "dog" | "cat" | "rabbit" | "fox" | "moose" | "fish" | "bird";
+  | "fish" | "bird";
 export type FontChoice = "Arial" | "Georgia" | "monospace";
 
 /** Transparent 800 × 800 workspace capture; the original 600 × 600 design stays centered. */
 export interface DesignSnapshot {
   image: string;
   colors: string[];
+  surfaceImage?: string;
+  throughColorImage?: string;
+  throughColorColors?: string[];
   objectCount: number;
   lastAction: string;
 }
@@ -52,7 +55,7 @@ export interface CanvasHandle {
   deleteSelection(): void;
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
-  addImportedImage(image: HTMLCanvasElement, colors: string[]): Promise<void>;
+  addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
 }
 
 /** One non-overlapping solid per filament; coordinates are in millimetres. */

@@ -30,7 +30,7 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
@@ -71,9 +71,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
       await controllerRef.current.loadProjectCanvas(canvas);
     },
-    addImportedImage: async (image, colors) => {
+    addImportedImage: async (image, colors, throughColor) => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
-      await controllerRef.current.addImportedImage(image, colors);
+      await controllerRef.current.addImportedImage(image, colors, throughColor);
     },
   }), []);
 
@@ -155,15 +155,21 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
         filter: (object) => !object.excludeFromExport,
       });
-      const exportRaster = () => c.toCanvasElement(EXPORT_SCALE, {
+      const exportRaster = (filter: (object: ColoredObject) => boolean = () => true) => c.toCanvasElement(EXPORT_SCALE, {
         width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
-        filter: (object) => !object.excludeFromExport,
+        filter: (object) => !object.excludeFromExport && filter(object as ColoredObject),
       });
       const emit = (action: string) => {
         if (disposed) return;
+        const through = objects().filter((object) => (object as ColoredObject).throughColor);
         propsRef.current.onChange({
           image: exportRaster().toDataURL("image/png"),
           colors: palette(),
+          ...(through.length ? {
+            surfaceImage: exportRaster((object) => !object.throughColor).toDataURL("image/png"),
+            throughColorImage: exportRaster((object) => !!object.throughColor).toDataURL("image/png"),
+            throughColorColors: [...new Set(through.flatMap((object) => (object as ColoredObject).coasterPalette ?? []))],
+          } : {}),
           objectCount: objects().length,
           lastAction: action,
         });
@@ -171,7 +177,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -239,7 +245,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -271,7 +277,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             c.remove(...previous);
             c.add(...incoming);
             configure();
-            const json = JSON.stringify(c.toObject(["coasterPalette"]));
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor"]));
             emit("Open project");
             history.splice(0, history.length, { json, action: "Open project" });
             historyIndex = 0;
@@ -288,11 +294,12 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           }
         }
       };
-      const addImportedImage = async (image: HTMLCanvasElement, colors: string[]) => {
+      const addImportedImage = async (image: HTMLCanvasElement, colors: string[], throughColor = false) => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
         if (!(image instanceof HTMLCanvasElement) || image.width < 1 || image.height < 1 ||
             image.width > 2048 || image.height > 2048 || !Array.isArray(colors) || colors.length > 32 ||
-            colors.some((color) => !/^#[0-9a-f]{6}$/i.test(color))) throw new Error("Invalid imported image.");
+            colors.some((color) => !/^#[0-9a-f]{6}$/i.test(color)) ||
+            typeof throughColor !== "boolean") throw new Error("Invalid imported image.");
         // Copy the pixels so later edits to the source canvas cannot change the design.
         const copy = document.createElement("canvas");
         copy.width = image.width;
@@ -307,6 +314,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           scaleY: Math.min(500 / image.width, 500 / image.height),
         }) as ColoredObject;
         object.coasterPalette = [...colors];
+        object.throughColor = throughColor;
         c.discardActiveObject();
         c.add(object);
         try {

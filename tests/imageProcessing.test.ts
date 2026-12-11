@@ -23,6 +23,32 @@ test("preserves distinct colors when possible and supports monochrome", () => {
   assert.equal(processImage(input, { maxColors: 1 }).colors.length, 1);
 });
 
+test("RGBA transparency matches all four original channels with inclusive tolerance", () => {
+  const input = image(5, [
+    [100, 150, 200, 220], [110, 140, 210, 230],
+    [111, 150, 200, 220], [100, 150, 200, 231], [100, 150, 189, 220],
+  ]);
+  const before = input.data.slice();
+  const result = processImage(input, {
+    maxColors: 4, transparentColor: [100, 150, 200, 220], colorTolerance: 10,
+  });
+  assert.deepEqual(rgb(result.data).map((pixel) => pixel[3]), [0, 0, 255, 255, 255]);
+  assert.equal(processImage(input, { maxColors: 4, transparentColor: [100, 150, 200, 220] }).data[7], 255);
+  assert.deepEqual(input.data, before);
+});
+
+test("color removal is opt-in and combines with white and opacity thresholds", () => {
+  const input = image(5, [[20, 40, 60, 200], white, [1, 2, 3, 199], [1, 2, 3, 200], [20, 40, 60, 201]]);
+  assert.equal(processImage(input, { maxColors: 4 }).data[3], 255);
+  const result = processImage(input, {
+    maxColors: 4, transparentColor: [20, 40, 60, 200], alphaThreshold: 200, removeWhite: true,
+  });
+  assert.deepEqual(rgb(result.data).map((pixel) => pixel[3]), [0, 0, 0, 255, 255]);
+  assert.deepEqual(processImage(input, {
+    maxColors: 4, transparentColor: [20, 40, 60, 200], colorTolerance: 255,
+  }).colors, []);
+});
+
 test("quantization is deterministic, bounded and palette exactly matches output", () => {
   const input = image(32, Array.from({ length: 256 }, (_, i) => [i, (i * 17) % 256, (i * 53) % 256, 255]));
   const before = input.data.slice();

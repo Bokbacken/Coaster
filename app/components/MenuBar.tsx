@@ -12,7 +12,7 @@ type Props = {
   colorLimit: number;
   disabled: boolean;
   onOpen: (params: CoasterParams, colorLimit: number) => void;
-  onImport: (image: HTMLCanvasElement, colors: string[]) => Promise<void>;
+  onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
   onPaletteChange: (palette: { name: string; hex: string }[]) => void;
 };
 

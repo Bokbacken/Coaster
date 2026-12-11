@@ -24,6 +24,17 @@ test("round trips native shapes, groups, paths, text and flattened PNG palettes"
   assert.deepEqual(parse(input), input);
 });
 
+test("through-color is an optional boolean on imported images only", () => {
+  for (const throughColor of [true, false, undefined]) {
+    const input = project({ objects: [{ type: "Image", src: png, coasterPalette: ["#123456"], throughColor }] });
+    assert.deepEqual(parse(input), JSON.parse(JSON.stringify(input)));
+  }
+  for (const throughColor of ["true", 1, null]) {
+    assert.throws(() => parse(project({ objects: [{ type: "Image", src: png, throughColor }] })));
+  }
+  assert.throws(() => parse(project({ objects: [{ type: "Rect", throughColor: true }] })));
+});
+
 test("rejects remote, nested, non-PNG and oversized image data", () => {
   for (const src of ["https://example.com/image.png", "data:image/svg+xml;base64,PHN2Zz4=", png.replace("AAAAEAAAAB", "AAAJAAAAAA")]) {
     assert.throws(() => parse(project({ objects: [{ type: "Group", objects: [{ type: "Image", src }] }] })));

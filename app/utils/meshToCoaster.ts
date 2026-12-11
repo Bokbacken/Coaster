@@ -12,21 +12,30 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
       !/^data:image\/png;base64,/i.test(snapshot.image) || !Array.isArray(snapshot.colors)) {
     throw new Error("Expected a transparent PNG design and its color palette.");
   }
-  const image = new Image();
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error("Could not decode the design PNG."));
-    image.src = snapshot.image;
-  });
-  if (image.naturalWidth !== EXPORT_RASTER_SIZE || image.naturalHeight !== EXPORT_RASTER_SIZE) {
-    throw new Error(`The design PNG must be ${EXPORT_RASTER_SIZE} × ${EXPORT_RASTER_SIZE} pixels.`);
+  const decode = async (src: string) => {
+    if (typeof src !== "string" || !/^data:image\/png;base64,/i.test(src)) throw new Error("Expected a transparent PNG design.");
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("Could not decode the design PNG."));
+      image.src = src;
+    });
+    if (image.naturalWidth !== EXPORT_RASTER_SIZE || image.naturalHeight !== EXPORT_RASTER_SIZE) {
+      throw new Error(`The design PNG must be ${EXPORT_RASTER_SIZE} × ${EXPORT_RASTER_SIZE} pixels.`);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = EXPORT_RASTER_SIZE;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Canvas is unavailable.");
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, EXPORT_RASTER_SIZE, EXPORT_RASTER_SIZE).data;
+  };
+  if ((snapshot.throughColorImage !== undefined || snapshot.throughColorColors !== undefined || snapshot.surfaceImage !== undefined) &&
+      (!snapshot.throughColorImage || !Array.isArray(snapshot.throughColorColors) || !snapshot.surfaceImage)) {
+    throw new Error("Incomplete through-color design.");
   }
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = EXPORT_RASTER_SIZE;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Canvas is unavailable.");
-  context.drawImage(image, 0, 0, EXPORT_RASTER_SIZE, EXPORT_RASTER_SIZE);
-  const pixels = context.getImageData(0, 0, EXPORT_RASTER_SIZE, EXPORT_RASTER_SIZE).data;
+  const pixels = await decode(snapshot.surfaceImage ?? snapshot.image);
+  const throughPixels = snapshot.throughColorImage ? await decode(snapshot.throughColorImage) : undefined;
   const worker = new Worker(new URL("../workers/geometry.worker.ts", import.meta.url), { type: "module" });
   return new Promise<ColorMesh[]>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -48,7 +57,9 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
       reject(new Error("Geometry worker returned an invalid response."));
     };
     try {
-      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params }, [pixels.buffer]);
+      const throughColor = throughPixels ? { pixels: throughPixels, colors: snapshot.throughColorColors! } : undefined;
+      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params, throughColor },
+        throughPixels ? [pixels.buffer, throughPixels.buffer] : [pixels.buffer]);
     } catch (error) {
       finish();
       reject(error);
