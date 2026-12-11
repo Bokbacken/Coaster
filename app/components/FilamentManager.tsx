@@ -18,6 +18,7 @@ import {
 type Props = { disabled: boolean; onPaletteChange: (palette: { name: string; hex: string }[]) => void };
 type Draft = Omit<FilamentInventoryItem, "id">;
 const emptyDraft: Draft = { material: "PLA", name: "", hex: "#E8E8E8", productCode: "", quantity: 1, amsSlot: "" };
+const primaryAmsSlots = amsSlots.slice(0, 12);
 
 function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `filament-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -27,6 +28,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
   const [items, setItems] = useState<FilamentInventoryItem[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [includeExtraAmsSlots, setIncludeExtraAmsSlots] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -182,7 +184,8 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
     <section className="filament-manager" aria-labelledby="filament-manager-title">
       <h3 id="filament-manager-title">Filament register</h3>
       <p>Stored only in this browser on this device. Mark loaded AMS slots to put those colors first in both palettes. This does not assign filaments to a print; map them separately in Bambu Studio.</p>
-      <p className="filament-slot-note">Up to 16 manual AMS slots are shown (A1–D4). Use the slots your printer actually has.</p>
+      <p className="filament-slot-note">Slots are ordered A1–A4, B1–B4, C1–C4. Enable D1–D4 when you add another AMS.</p>
+      <label className="filament-extra-slots"><input type="checkbox" checked={includeExtraAmsSlots} disabled={disabled} onChange={(event) => setIncludeExtraAmsSlots(event.target.checked)} /> Enable extra AMS slots D1–D4</label>
       <div className="filament-backup">
         <button type="button" disabled={!ready || disabled} onClick={exportFile}>Export backup</button>
         <label className={disabled || !ready ? "disabled" : ""}>Import / merge backup
@@ -220,7 +223,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
         <label>Loaded AMS slot
           <select value={draft.amsSlot} disabled={disabled} onChange={(event) => setDraft({ ...draft, amsSlot: event.target.value as AmsSlot | "" })}>
             <option value="">Not loaded</option>
-            {amsSlots.map((slot) => <option key={slot} value={slot}>{slot}</option>)}
+            {(includeExtraAmsSlots || draft.amsSlot.startsWith("D") ? amsSlots : primaryAmsSlots).map((slot) => <option key={slot} value={slot}>{slot}</option>)}
           </select>
         </label>
         <div className="filament-form-actions">
@@ -243,7 +246,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
             }} /></label>
             <label>AMS<select aria-label={`${item.name} loaded AMS slot`} value={item.amsSlot} disabled={disabled} onChange={(event) => updateItem(item.id, { amsSlot: event.target.value as AmsSlot | "" })}>
               <option value="">—</option>
-              {amsSlots.map((slot) => <option key={slot}>{slot}</option>)}
+              {(includeExtraAmsSlots || item.amsSlot.startsWith("D") ? amsSlots : primaryAmsSlots).map((slot) => <option key={slot}>{slot}</option>)}
             </select></label>
             <button type="button" disabled={disabled} onClick={() => edit(item)}>Edit</button>
             <button type="button" disabled={disabled} aria-label={`Remove ${item.name}`} onClick={() => commit(items.filter((entry) => entry.id !== item.id), "Filament removed.")}>Remove</button>

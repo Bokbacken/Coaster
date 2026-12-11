@@ -83,10 +83,10 @@ export function parseFilamentClipboard(text: string): ParsedFilamentEntry[] {
   return entries.map((entry): ParsedFilamentEntry => {
     const normalized = entry.replace(/\s+/g, " ").trim();
     const match = normalized.match(
-      /^Bambu Lab\s+(.+?)\s+\d+(?:[.,]\d+)?\s*mm\s*\|\s*(.+?)\s*[·•]\s*(\d{5})\s*[·•]\s*(#[\da-f]{6})\s*\|\s*(.*)$/i,
+      /^Bambu Lab\s+(.+?)\s+\d+(?:[.,]\d+)?\s*mm\s*\|\s*(.+?)\s*[·•]\s*(\d{5})\s*[·•]\s*(#[\da-f]{6})(?:\s*\|\s*(.*?))?(?:\s+\d+\s*g(?:\s*\/\s*\d+\s*g)?)?$/i,
     );
     if (!match) throw new Error("A copied filament entry could not be read. Copy the full filament details and try again.");
-    const [, materialLabel, name, productCode, hex, details] = match;
+    const [, materialLabel, name, productCode, hex, details = ""] = match;
     const materialMatch = materialLabel.match(/\b(PLA|PETG|ABS|ASA|TPU|PA|PC)\b/i);
     if (!materialMatch) throw new Error(`Unsupported filament material in "${materialLabel}".`);
 

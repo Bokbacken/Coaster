@@ -85,6 +85,8 @@ h3 { font-size: 11px; font-weight: 600; margin-bottom: 12px; }
 .filament-manager { display: grid; gap: 9px; }
 .filament-manager > p { color: var(--muted); font-size: 10px; line-height: 1.5; }
 .filament-manager > .filament-slot-note { color: #947138; }
+.filament-extra-slots { display: flex; align-items: center; gap: 6px; color: #59665a; font-size: 10px; }
+.filament-extra-slots input { margin: 0; }
 .filament-backup { display: flex; flex-wrap: wrap; gap: 7px; }
 .filament-backup button, .filament-backup label, .filament-form-actions button, .filament-row > button { display: inline-block; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: white; color: var(--ink); font-size: 10px; }
 .filament-backup label { cursor: pointer; }

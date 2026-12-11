@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bambuColors } from "../app/utils/colors.ts";
 import {
+  amsSlots,
   filamentPalette,
   parseFilamentClipboard,
   parseFilamentInventory,
@@ -56,6 +57,10 @@ test("palette prioritizes loaded AMS slots, then in-stock inventory, then built-
 });
 
 test("parses copied Bambu filament entries and AMS 2 Pro slots", () => {
+  assert.deepEqual(amsSlots, [
+    "A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4",
+    "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4",
+  ]);
   const parsed = parseFilamentClipboard(`Bambu Lab PLA Basic
 1.75 mm
 |
