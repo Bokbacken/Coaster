@@ -136,13 +136,19 @@ export default function Home() {
         </aside>
 
         <section className="drawing-panel" aria-label="Design workspace">
-          <div className="canvas-heading"><div><span className="eyebrow">YOUR NEXT FAVORITE COASTER</span><h2>From a spark to a sip.</h2></div><span className="badge">Design canvas</span></div>
+          <div className="canvas-heading">
+            <div className="canvas-actions" role="group" aria-label="Canvas actions">
+              <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶ <span>Undo</span> <kbd>Z</kbd></button>
+              <button type="button" disabled={!history[1] || busy || canvasBusy} onClick={() => canvas.current?.redo()} title="Redo (Y)" aria-label="Redo">↷ <span>Redo</span> <kbd>Y</kbd></button>
+              <button type="button" disabled={busy || canvasBusy} onClick={() => canvas.current?.deleteSelection()} title="Delete selection (Del)" aria-label="Delete selection">⌫ <span>Delete</span> <kbd>Del</kbd></button>
+              <button type="button" disabled={busy || canvasBusy} onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }} title="Clear canvas (Shift+C)" aria-label="Clear canvas">⌧ <span>Clear</span> <kbd>⇧ C</kbd></button>
+            </div>
+          </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>
-          <div className="shortcut-hint"><kbd>Z</kbd> Undo <kbd>Y</kbd> Redo <kbd>Del</kbd> Delete <kbd>Shift C</kbd> Clear</div>
         </section>
 
         <aside className="settings-panel panel" aria-label="Coaster settings">
