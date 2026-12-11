@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
 import { shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
-import { floodFill, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
+import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool } from "../utils/types";
 import { layoutGlyphs, upperEdgePath } from "../utils/textGeometry";
@@ -389,11 +389,21 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         mask.width = mask.height = WORKSPACE_SIZE;
         const maskContext = mask.getContext("2d");
         if (!maskContext) return;
-        maskContext.fillRect(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE);
+        const boundary = shapePoints(propsRef.current.params);
+        maskContext.beginPath();
+        boundary.forEach((point, index) => {
+          const rasterPoint = sceneToWorkspace({ x: point[0], y: point[1] });
+          if (index === 0) maskContext.moveTo(rasterPoint.x, rasterPoint.y);
+          else maskContext.lineTo(rasterPoint.x, rasterPoint.y);
+        });
+        maskContext.closePath();
+        maskContext.fill();
         const data = context.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE);
+        const shapeMask = maskContext.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data;
+        const fillMask = mergeFillMask(shapeMask, data.data);
         const colors = palette();
         const color = selectedColor();
-        if (floodFill(data, maskContext.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data,
+        if (floodFill(data, fillMask,
           sceneToWorkspace(position), color,
           normalizeHex(propsRef.current.params.supportColor) ?? "#202020", colors)) {
           context.putImageData(data, 0, 0);

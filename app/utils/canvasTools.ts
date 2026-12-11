@@ -28,8 +28,8 @@ export function splinePath(points: XY[]): string {
 }
 
 /**
- * Four-connected fill, constrained to the shape mask. Classifying against the
- * design palette absorbs antialias fringes without merging distinct filaments.
+ * Four-connected fill, constrained to the supplied mask. Classifying against
+ * the design palette absorbs antialias fringes without merging distinct filaments.
  * Transparent pixels are sampled over the support color, but remain transparent
  * everywhere outside the filled region.
  */
@@ -102,6 +102,18 @@ export function floodFill(
     if (pixel + width < width * height) enqueue(pixel + width);
   }
   return changed;
+}
+
+/** Limits fill to the coaster plus opaque artwork already outside its outline. */
+export function mergeFillMask(shape: Uint8ClampedArray, artwork: Uint8ClampedArray): Uint8ClampedArray {
+  if (shape.length !== artwork.length || shape.length % 4 !== 0) {
+    throw new Error("Fill masks must have matching RGBA dimensions.");
+  }
+  const mask = new Uint8ClampedArray(shape.length);
+  for (let offset = 0; offset < shape.length; offset += 4) {
+    mask[offset + 3] = Math.max(shape[offset + 3], artwork[offset + 3]);
+  }
+  return mask;
 }
 
 /** Recover original filament identities after destructive raster editing. */

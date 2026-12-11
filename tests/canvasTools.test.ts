@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { floodFill, normalizeHex, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
+import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../app/utils/canvasSize.ts";
 
 function raster(width: number, height: number) {
@@ -79,6 +79,22 @@ test("the bounded margin maps scene coordinates consistently for fill and erase 
   const marginPixel = sceneToWorkspace({ x: -80, y: 300 });
   assert(floodFill(image, mask, marginPixel, "#DC2626", "#202020", []));
   assert.deepEqual(pixel(image, marginPixel.x, marginPixel.y), [220, 38, 38, 255]);
+});
+
+test("blank fills stay inside the coaster while opaque overhangs remain fillable", () => {
+  const image = raster(7, 5);
+  const shape = raster(7, 5);
+  for (let y = 1; y < 4; y++) for (let x = 1; x < 6; x++) shape.data[(y * 7 + x) * 4 + 3] = 255;
+  image.data.set([220, 38, 38, 255], (3 * 7) * 4);
+  const mask = mergeFillMask(shape.data, image.data);
+  assert(floodFill(image, mask, { x: 3, y: 2 }, "#1E3A8A", "#202020", ["#DC2626"]));
+  assert.deepEqual(pixel(image, 3, 2), [30, 58, 138, 255]);
+  assert.deepEqual(pixel(image, 0, 2), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(image, 0, 3), [220, 38, 38, 255]);
+  assert.deepEqual(pixel(image, 6, 2), [0, 0, 0, 0]);
+  assert(floodFill(image, mask, { x: 0, y: 3 }, "#15803D", "#202020", ["#DC2626", "#1E3A8A"]));
+  assert.deepEqual(pixel(image, 0, 3), [21, 128, 61, 255]);
+  assert.deepEqual(pixel(image, 6, 3), [0, 0, 0, 0]);
 });
 
 test("raster palette retains filament identities and drops erased colors", () => {
