@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import ExportButton from "./components/ExportButton";
 import MenuBar from "./components/MenuBar";
@@ -10,6 +10,7 @@ import Preview3D from "./components/Preview3D";
 import ToolBar from "./components/ToolBar";
 import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
 import { usedColors } from "./utils/colors";
+import { bambuColors } from "./utils/colors";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -33,8 +34,10 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [colorLimit, setColorLimit] = useState(12);
+  const [filamentPalette, setFilamentPalette] = useState(bambuColors);
   const canvas = useRef<CanvasHandle>(null);
   const designColors = usedColors(params.supportColor, snapshot?.colors ?? []);
+  const updateFilamentPalette = useCallback((palette: { name: string; hex: string }[]) => setFilamentPalette(palette), []);
 
   return (
     <div className="app-shell">
@@ -58,6 +61,7 @@ export default function Home() {
           await canvas.current.addImportedImage(image, colors);
           setTool("select");
         }}
+        onPaletteChange={updateFilamentPalette}
       />
       <div className="toolstrip">
         <span className="toolstrip-label">Tools</span>
@@ -72,7 +76,7 @@ export default function Home() {
         <aside className="tools-panel panel" aria-label="Drawing tools">
           <div className="section-heading"><span>01</span><h2>Tool settings</h2></div>
           <fieldset disabled={busy || canvasBusy}>
-            <ColorPicker color={color} onChange={setColor} />
+            <ColorPicker color={color} palette={filamentPalette} onChange={setColor} />
             <div className="control-section">
               <label className="range-label" htmlFor="brush-size">Brush width <output>{brushSize} px</output></label>
               <input id="brush-size" type="range" min="2" max="60" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
@@ -114,7 +118,7 @@ export default function Home() {
 
         <aside className="settings-panel panel" aria-label="Coaster settings">
           <div className="section-heading"><span>02</span><h2>Make it yours</h2></div>
-          <fieldset disabled={busy || canvasBusy}><ParameterPanel params={params} onChange={setParams} /></fieldset>
+          <fieldset disabled={busy || canvasBusy}><ParameterPanel params={params} palette={filamentPalette} onChange={setParams} /></fieldset>
           <div className="control-section filament-limit">
             <label htmlFor="color-limit">Available filament colors <input id="color-limit" type="number" min={1} max={32} step={1} disabled={busy || canvasBusy} value={colorLimit} onChange={(event) => {
               const value = event.target.valueAsNumber;

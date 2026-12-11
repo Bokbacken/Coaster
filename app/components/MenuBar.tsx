@@ -2,6 +2,7 @@
 
 import type { RefObject } from "react";
 import ImageImport from "./ImageImport";
+import FilamentManager from "./FilamentManager";
 import ProjectControls from "./ProjectControls";
 import type { CanvasHandle, CoasterParams } from "../utils/types";
 
@@ -12,9 +13,10 @@ type Props = {
   disabled: boolean;
   onOpen: (params: CoasterParams, colorLimit: number) => void;
   onImport: (image: HTMLCanvasElement, colors: string[]) => Promise<void>;
+  onPaletteChange: (palette: { name: string; hex: string }[]) => void;
 };
 
-export default function MenuBar({ canvas, params, colorLimit, disabled, onOpen, onImport }: Props) {
+export default function MenuBar({ canvas, params, colorLimit, disabled, onOpen, onImport, onPaletteChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -29,7 +31,13 @@ export default function MenuBar({ canvas, params, colorLimit, disabled, onOpen, 
           <ImageImport disabled={disabled || !canvas.current} maxColors={colorLimit} onImport={onImport} />
         </div>
       </details>
-      <span className="menu-hint">Editable projects · image simplification · up to 16 solid colors</span>
+      <details name="workspace-menu">
+        <summary>Filament</summary>
+        <div className="menu-popover filament-menu-popover">
+          <FilamentManager disabled={disabled} onPaletteChange={onPaletteChange} />
+        </div>
+      </details>
+      <span className="menu-hint">Editable projects · image simplification · local filament inventory</span>
     </nav>
   );
 }

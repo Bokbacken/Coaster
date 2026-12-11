@@ -1,0 +1,91 @@
+import { bambuColors } from "./colors.ts";
+
+export const filamentMaterials = ["PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC", "Other"] as const;
+export const amsSlots = ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4"] as const;
+
+export type FilamentMaterial = typeof filamentMaterials[number];
+export type AmsSlot = typeof amsSlots[number];
+export interface FilamentInventoryItem {
+  id: string;
+  material: FilamentMaterial;
+  name: string;
+  hex: string;
+  productCode: string;
+  quantity: number;
+  amsSlot: AmsSlot | "";
+}
+
+export const FILAMENT_INVENTORY_KEY = "coaster-filament-inventory-v1";
+const MAX_ITEMS = 500;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function parseFilamentInventory(text: string): FilamentInventoryItem[] {
+  if (typeof text !== "string" || text.length > 1_000_000) throw new Error("Filament file is too large or invalid.");
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error("This is not a valid filament register file.");
+  }
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.items) || value.items.length > MAX_ITEMS ||
+      Object.keys(value).some((key) => !["version", "items"].includes(key))) {
+    throw new Error("Unsupported or invalid filament register format.");
+  }
+  const ids = new Set<string>();
+  const slots = new Set<string>();
+  return value.items.map((raw): FilamentInventoryItem => {
+    const keys = ["id", "material", "name", "hex", "productCode", "quantity", "amsSlot"];
+    if (!isRecord(raw) || Object.keys(raw).length !== keys.length ||
+        Object.keys(raw).some((key) => !keys.includes(key))) throw new Error("A filament entry has an invalid format.");
+    const { id, material, name, hex, productCode, quantity, amsSlot } = raw;
+    if (typeof id !== "string" || !/^[\w-]{1,80}$/.test(id) || ids.has(id) ||
+        typeof material !== "string" || !filamentMaterials.includes(material as FilamentMaterial) ||
+        typeof name !== "string" || !name.trim() || name.trim().length > 80 ||
+        typeof hex !== "string" || !/^#[\da-f]{6}$/i.test(hex) ||
+        typeof productCode !== "string" || (productCode !== "" && !/^\d{5}$/.test(productCode)) ||
+        typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 0 || quantity > 999 ||
+        typeof amsSlot !== "string" || (amsSlot !== "" && !amsSlots.includes(amsSlot as AmsSlot)) ||
+        (amsSlot !== "" && slots.has(amsSlot))) {
+      throw new Error("A filament entry has invalid values. Check its color, material, product code, quantity and AMS slot.");
+    }
+    ids.add(id);
+    if (amsSlot) slots.add(amsSlot);
+    return {
+      id,
+      material: material as FilamentMaterial,
+      name: name.trim(),
+      hex: hex.toUpperCase(),
+      productCode,
+      quantity,
+      amsSlot: amsSlot as AmsSlot | "",
+    };
+  });
+}
+
+export function serializeFilamentInventory(items: readonly FilamentInventoryItem[]): string {
+  const validated = parseFilamentInventory(JSON.stringify({ version: 1, items }));
+  return JSON.stringify({ version: 1, items: validated }, null, 2);
+}
+
+/** Loaded AMS filament colors come first, followed by stocked and then suggested colors. */
+export function filamentPalette(items: readonly FilamentInventoryItem[]) {
+  const activeItems = items
+    .filter((item) => item.quantity > 0)
+    .slice()
+    .sort((a, b) => {
+      if (a.amsSlot && !b.amsSlot) return -1;
+      if (!a.amsSlot && b.amsSlot) return 1;
+      return a.amsSlot.localeCompare(b.amsSlot);
+    });
+  const seen = new Set<string>();
+  return [...activeItems.map(({ name, hex }) => ({ name, hex })), ...bambuColors]
+    .filter(({ hex }) => {
+      const normalized = hex.toUpperCase();
+      if (seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    });
+}
