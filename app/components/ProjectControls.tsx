@@ -28,9 +28,21 @@ export default function ProjectControls({ canvas, params, colorLimit, disabled, 
   }, []);
 
   useEffect(() => {
-    void refreshLibrary();
+    let active = true;
+    fetch("/api/library", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Shared library is unavailable.");
+        return response.json();
+      })
+      .then((files) => { if (active) setLibrary(files); })
+      .catch((error: unknown) => {
+        if (active) setMessage(error instanceof Error ? error.message : "Shared library is unavailable.");
+      });
     window.addEventListener("coaster-library-updated", refreshLibrary);
-    return () => window.removeEventListener("coaster-library-updated", refreshLibrary);
+    return () => {
+      active = false;
+      window.removeEventListener("coaster-library-updated", refreshLibrary);
+    };
   }, [refreshLibrary]);
 
   function projectText() {

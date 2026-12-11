@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readdir, readFile, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
+import JSZip from "jszip";
 import { parseProject } from "./project.ts";
 
 export type LibraryKind = "project" | "3mf";
@@ -14,11 +16,13 @@ export type LibraryEntry = {
 
 const PROJECT_LIMIT = 12 * 1024 * 1024;
 const MODEL_LIMIT = 100 * 1024 * 1024;
+const MODEL_XML_LIMIT = 100 * 1024 * 1024;
+const PACKAGE_XML_LIMIT = 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ENTRY_FILE = /^([a-z0-9][a-z0-9._-]{0,59})--([0-9a-f-]{36})\.(json|3mf)$/i;
 
 export function libraryDirectory() {
-  return path.resolve(process.env.COASTER_LIBRARY_DIR || path.join(process.cwd(), "coaster-library"));
+  return path.join(process.cwd(), "coaster-library");
 }
 
 export function sameOriginRequest(request: Request) {
@@ -26,8 +30,12 @@ export function sameOriginRequest(request: Request) {
   const host = request.headers.get("host");
   if (!origin || !host) return false;
   try {
-    const parsed = new URL(origin);
-    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.host.toLowerCase() === host.toLowerCase();
+    const forwardedProtocol = request.headers.get("x-forwarded-proto")?.split(",")[0].trim().toLowerCase();
+    const protocol = forwardedProtocol
+      ? `${forwardedProtocol.replace(/:$/, "")}:`
+      : new URL(request.url).protocol;
+    if (protocol !== "http:" && protocol !== "https:") return false;
+    return new URL(origin).origin === new URL(`${protocol}//${host}`).origin;
   } catch {
     return false;
   }
@@ -43,7 +51,45 @@ export function normalizeLibraryName(input: string) {
   return normalized || "coaster";
 }
 
-export function validateLibraryContent(kind: string, contentType: string, bytes: Uint8Array): LibraryKind {
+async function readZipText(file: JSZip.JSZipObject, limit: number) {
+  const stream = file.nodeStream("nodebuffer") as Readable;
+  const buffer = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    stream.on("data", (chunk: Buffer | Uint8Array) => {
+      const current = Buffer.from(chunk);
+      total += current.length;
+      if (total > limit) {
+        settled = true;
+        stream.destroy();
+        reject(new Error("The 3MF package contains an oversized XML entry."));
+      } else {
+        chunks.push(current);
+      }
+    });
+    stream.on("error", (error) => { if (!settled) reject(error); });
+    stream.on("end", () => { if (!settled) resolve(Buffer.concat(chunks, total)); });
+  });
+  return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+}
+
+function containsOrderedTags(xml: string, tags: string[]) {
+  let position = 0;
+  for (const tag of tags) {
+    let index = xml.indexOf(tag, position);
+    while (index >= 0) {
+      const next = xml[index + tag.length];
+      if (next === ">" || /\s/.test(next ?? "")) break;
+      index = xml.indexOf(tag, index + tag.length);
+    }
+    if (index < 0) return false;
+    position = index + tag.length;
+  }
+  return true;
+}
+
+export async function validateLibraryContent(kind: string, contentType: string, bytes: Uint8Array): Promise<LibraryKind> {
   if (kind !== "project" && kind !== "3mf") throw new Error("Unsupported library file type.");
   const maxBytes = kind === "project" ? PROJECT_LIMIT : MODEL_LIMIT;
   const expectedType = kind === "project" ? "application/json" : "application/vnd.ms-package.3dmanufacturing-3dmodel+xml";
@@ -52,9 +98,32 @@ export function validateLibraryContent(kind: string, contentType: string, bytes:
   }
   if (kind === "project") {
     parseProject(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } else if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b ||
-      !([0x03, 0x05, 0x07].includes(bytes[2]) && [0x04, 0x06, 0x08].includes(bytes[3]))) {
-    throw new Error("The file is not a valid 3MF ZIP archive.");
+  } else {
+    try {
+      const archive = await JSZip.loadAsync(bytes);
+      const typesFile = archive.file("[Content_Types].xml");
+      const relationshipsFile = archive.file("_rels/.rels");
+      const modelFile = archive.file("3D/3dmodel.model");
+      if (Object.keys(archive.files).length > 10000 || !typesFile || !relationshipsFile || !modelFile ||
+          typesFile.dir || relationshipsFile.dir || modelFile.dir) throw new Error();
+      const [types, relationships, model] = await Promise.all([
+        readZipText(typesFile, PACKAGE_XML_LIMIT),
+        readZipText(relationshipsFile, PACKAGE_XML_LIMIT),
+        readZipText(modelFile, MODEL_XML_LIMIT),
+      ]);
+      const modelStructure = containsOrderedTags(model, [
+        "<model", "<resources", "</resources", "<build", "</build", "</model",
+      ]);
+      if (!/<Types\b[\s\S]*<\/Types\s*>/i.test(types) ||
+          !/<Default\b[^>]*Extension=["']model["'][^>]*ContentType=["'][^"']*3dmanufacturing-3dmodel\+xml["'][^>]*\/?>/i.test(types) ||
+          !/<Relationships\b[\s\S]*<\/Relationships\s*>/i.test(relationships) ||
+          !/<Relationship\b[^>]*Target=["']\/3D\/3dmodel\.model["'][^>]*\/?>/i.test(relationships) ||
+          !modelStructure ||
+          /<!DOCTYPE|<!ENTITY/i.test(types + relationships + model)) throw new Error();
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("oversized XML")) throw error;
+      throw new Error("The file is not a valid 3MF package.");
+    }
   }
   return kind;
 }
@@ -69,16 +138,23 @@ export async function saveLibraryFile(
   const id = randomUUID();
   const fileName = `${normalizeLibraryName(name)}--${id}.${kind === "project" ? "json" : "3mf"}`;
   const filePath = path.join(directory, fileName);
-  const handle = await open(filePath, "wx", 0o600);
+  const temporaryPath = path.join(directory, `.${id}.tmp`);
+  const handle = await open(temporaryPath, "wx", 0o600);
   try {
     await handle.writeFile(bytes);
   } catch (error) {
     await handle.close();
-    await import("node:fs/promises").then(({ unlink }) => unlink(filePath).catch(() => undefined));
+    await unlink(temporaryPath).catch(() => undefined);
     throw error;
   }
   await handle.close();
-  const info = await stat(filePath);
+  try {
+    await rename(temporaryPath, filePath);
+  } catch (error) {
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+  const info = await lstat(filePath);
   return { id, name: normalizeLibraryName(name), kind, size: info.size, modifiedAt: info.mtime.toISOString() };
 }
 
@@ -94,7 +170,7 @@ export async function listLibraryFiles(directory: string): Promise<LibraryEntry[
     const match = ENTRY_FILE.exec(fileName);
     if (!match) return null;
     const filePath = path.join(directory, fileName);
-    const info = await stat(filePath);
+    const info = await lstat(filePath);
     if (!info.isFile()) return null;
     return {
       id: match[2].toLowerCase(),
@@ -119,7 +195,10 @@ export async function readLibraryFile(directory: string, id: string) {
     return match?.[2].toLowerCase() === id.toLowerCase();
   });
   if (!fileName) return null;
+  const filePath = path.join(directory, fileName);
+  const info = await lstat(filePath);
+  if (!info.isFile()) return null;
   const entry = (await listLibraryFiles(directory)).find((candidate) => candidate.id === id.toLowerCase());
   if (!entry) return null;
-  return { entry, bytes: await readFile(path.join(directory, fileName)) };
+  return { entry, bytes: await readFile(filePath) };
 }

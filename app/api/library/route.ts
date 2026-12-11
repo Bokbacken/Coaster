@@ -58,15 +58,21 @@ export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") ?? "";
   const maxBytes = kind === "project" ? 12 * 1024 * 1024 : kind === "3mf" ? 100 * 1024 * 1024 : 0;
   if (!maxBytes) return NextResponse.json({ error: "Unsupported file type." }, { status: 400 });
+  let bytes: Uint8Array;
+  let validKind: "project" | "3mf";
   try {
-    const bytes = await readLimitedBody(request, maxBytes);
-    const validKind = validateLibraryContent(kind, contentType, bytes);
+    bytes = await readLimitedBody(request, maxBytes);
+    validKind = await validateLibraryContent(kind, contentType, bytes);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save this file.";
+    const status = message.includes("too large") || message.includes("oversized") || message.includes("empty") ? 413 : 400;
+    return NextResponse.json({ error: message }, { status });
+  }
+  try {
     const name = normalizeLibraryName(params.get("name") ?? "");
     const entry = await saveLibraryFile(libraryDirectory(), name, validKind, bytes);
     return NextResponse.json(entry, { status: 201, headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not save this file.";
-    const status = message.includes("too large") || message.includes("empty") ? 413 : 400;
-    return NextResponse.json({ error: message }, { status });
+  } catch {
+    return NextResponse.json({ error: "Could not write to the shared library folder." }, { status: 500 });
   }
 }
