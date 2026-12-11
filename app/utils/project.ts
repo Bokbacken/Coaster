@@ -1,0 +1,167 @@
+import type { CoasterParams } from "./types.ts";
+import { validateParams } from "./validators.ts";
+
+export interface ProjectFile {
+  version: 1;
+  params: CoasterParams;
+  colorLimit: number;
+  canvas: unknown;
+}
+
+const MAX_FILE = 12 * 1024 * 1024;
+const MAX_IMAGE = 8 * 1024 * 1024;
+const MAX_OBJECTS = 500;
+const MAX_DEPTH = 8;
+const MAX_PATH_COMMANDS = 20000;
+const hex = /^#[0-9a-f]{6}$/i;
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value) &&
+  (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+
+function fail(): never {
+  throw new Error("Invalid or unsupported project file.");
+}
+
+function keys(value: Record<string, unknown>, allowed: ReadonlySet<string>) {
+  if (Object.keys(value).some((key) => !allowed.has(key))) fail();
+}
+
+const paramKeys = new Set([
+  "shape", "diameter", "height", "totalThickness", "colorDepth", "layerHeight",
+  "doubleSided", "mirrorImage", "supportColor",
+]);
+const numeric = new Set([
+  "left", "top", "width", "height", "strokeWidth", "strokeDashOffset", "strokeMiterLimit",
+  "scaleX", "scaleY", "angle", "opacity", "skewX", "skewY", "rx", "ry", "radius",
+  "startAngle", "endAngle", "x1", "x2", "y1", "y2", "fontSize", "lineHeight",
+  "charSpacing", "minWidth", "cropX", "cropY", "pathStartOffset",
+]);
+const boolean = new Set([
+  "flipX", "flipY", "visible", "strokeUniform", "counterClockwise", "underline",
+  "overline", "linethrough", "splitByGrapheme", "imageSmoothing", "subTargetCheck",
+  "interactive", "selectable", "evented",
+]);
+const enums: Record<string, readonly string[]> = {
+  originX: ["left", "center", "right"], originY: ["top", "center", "bottom"],
+  strokeLineCap: ["butt", "round", "square"],
+  strokeLineJoin: ["round", "bevel", "miter"],
+  fillRule: ["nonzero", "evenodd"], paintFirst: ["fill", "stroke"],
+  globalCompositeOperation: ["source-over"],
+  fontFamily: ["Arial", "Georgia", "monospace"],
+  fontStyle: ["normal", "italic", "oblique"],
+  textAlign: ["left", "center", "right", "justify", "justify-left", "justify-center", "justify-right"],
+  direction: ["ltr", "rtl"], pathSide: ["left", "right"],
+  pathAlign: ["baseline", "center", "ascender", "descender"],
+};
+const allowedTypes = new Set(["Rect", "Circle", "Line", "Path", "Group", "Text", "Textbox", "IText", "Image"]);
+const objectKeys = new Set([
+  "type", "version", ...numeric, ...boolean, ...Object.keys(enums),
+  "fill", "stroke", "backgroundColor", "textBackgroundColor", "strokeDashArray",
+  "shadow", "fontWeight", "text", "styles", "path", "objects", "src", "crossOrigin",
+  "filters", "resizeFilter", "coasterPalette", "layoutManager",
+]);
+
+function validatePng(value: unknown) {
+  if (typeof value !== "string" || value.length > MAX_IMAGE ||
+      !/^data:image\/png;base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) fail();
+  try {
+    const bytes = atob(value.slice(22, 66));
+    if (bytes.length < 24 || bytes.slice(0, 8) !== "\x89PNG\r\n\x1a\n" ||
+        bytes.slice(12, 16) !== "IHDR") fail();
+    const uint = (offset: number) => (
+      bytes.charCodeAt(offset) * 0x1000000 + bytes.charCodeAt(offset + 1) * 0x10000 +
+      bytes.charCodeAt(offset + 2) * 0x100 + bytes.charCodeAt(offset + 3)
+    );
+    if (uint(8) !== 13 || uint(16) < 1 || uint(16) > 2048 || uint(20) < 1 || uint(20) > 2048) fail();
+  } catch {
+    fail();
+  }
+}
+
+/** Validate before passing any project data to Fabric's asynchronous deserializer. */
+export function validateProjectCanvas(canvas: unknown): unknown {
+  if (!record(canvas)) fail();
+  keys(canvas, new Set(["version", "objects"]));
+  if (canvas.version !== undefined && (typeof canvas.version !== "string" || !/^\d+\.\d+\.\d+$/.test(canvas.version))) fail();
+  if (!Array.isArray(canvas.objects)) fail();
+  let count = 0;
+  let commands = 0;
+  const visit = (value: unknown, depth: number) => {
+    if (!record(value) || depth > MAX_DEPTH || ++count > MAX_OBJECTS) fail();
+    keys(value, objectKeys);
+    if (typeof value.type !== "string" || !allowedTypes.has(value.type)) fail();
+    if (value.version !== undefined && (typeof value.version !== "string" || !/^\d+\.\d+\.\d+$/.test(value.version))) fail();
+    for (const [key, val] of Object.entries(value)) {
+      if (numeric.has(key)) {
+        if (typeof val !== "number" || !Number.isFinite(val) || Math.abs(val) > 100000) fail();
+        if (["width", "height", "radius", "rx", "ry", "strokeWidth", "fontSize", "minWidth"].includes(key) && val < 0) fail();
+        if (key === "opacity" && (val < 0 || val > 1)) fail();
+      } else if (boolean.has(key)) {
+        if (typeof val !== "boolean") fail();
+      } else if (Object.hasOwn(enums, key)) {
+        if (typeof val !== "string" || !enums[key].includes(val)) fail();
+      } else if (["fill", "stroke", "backgroundColor", "textBackgroundColor"].includes(key)) {
+        if (val !== null && val !== "" && (typeof val !== "string" || !hex.test(val))) fail();
+      }
+    }
+    if (value.strokeDashArray !== undefined && value.strokeDashArray !== null &&
+        (!Array.isArray(value.strokeDashArray) || value.strokeDashArray.length > 32 ||
+         value.strokeDashArray.some((n: unknown) => typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 10000))) fail();
+    if (value.shadow != null || value.resizeFilter != null) fail();
+    if (value.coasterPalette !== undefined &&
+        (!Array.isArray(value.coasterPalette) || value.coasterPalette.length > 32 ||
+         value.coasterPalette.some((color: unknown) => typeof color !== "string" || !hex.test(color)))) fail();
+    if (value.fontWeight !== undefined && value.fontWeight !== "normal" &&
+        value.fontWeight !== "bold" && (typeof value.fontWeight !== "number" || value.fontWeight < 100 || value.fontWeight > 900)) fail();
+    if (value.text !== undefined && (typeof value.text !== "string" || value.text.length > 4096)) fail();
+    if (value.styles !== undefined && !(Array.isArray(value.styles) && value.styles.length === 0) &&
+        !(record(value.styles) && Object.keys(value.styles).length === 0)) fail();
+    if (value.layoutManager !== undefined) {
+      if (!record(value.layoutManager)) fail();
+      keys(value.layoutManager, new Set(["type", "strategy"]));
+      if (value.layoutManager.type !== "layoutManager" || value.layoutManager.strategy !== "fit-content") fail();
+    }
+    if (value.type === "Group") {
+      if (!Array.isArray(value.objects)) fail();
+      value.objects.forEach((child: unknown) => visit(child, depth + 1));
+    } else if (value.objects !== undefined || value.layoutManager !== undefined) fail();
+    if (value.type === "Image") {
+      validatePng(value.src);
+      if (value.crossOrigin !== undefined && value.crossOrigin !== null) fail();
+      if (value.filters !== undefined && (!Array.isArray(value.filters) || value.filters.length !== 0)) fail();
+    } else if (value.src !== undefined || value.crossOrigin !== undefined || value.filters !== undefined || value.resizeFilter !== undefined) fail();
+    if (value.type === "Path") {
+      if (!Array.isArray(value.path) || (commands += value.path.length) > MAX_PATH_COMMANDS) fail();
+      for (const segment of value.path) {
+        if (!Array.isArray(segment) || segment.length < 1 || segment.length > 8 ||
+            typeof segment[0] !== "string" || !/^[MLCQZ]$/.test(segment[0]) ||
+            segment.length !== ({ M: 3, L: 3, C: 7, Q: 5, Z: 1 } as Record<string, number>)[segment[0]] ||
+            segment.slice(1).some((n: unknown) => typeof n !== "number" || !Number.isFinite(n) || Math.abs(n) > 100000)) fail();
+      }
+    } else if (value.path !== undefined && value.path !== null) fail();
+  };
+  canvas.objects.forEach((object: unknown) => visit(object, 1));
+  return canvas;
+}
+
+export function parseProject(text: string): ProjectFile {
+  if (typeof text !== "string" || text.length > MAX_FILE) fail();
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { fail(); }
+  if (!record(value)) fail();
+  keys(value, new Set(["version", "params", "colorLimit", "canvas"]));
+  if (value.version !== 1 || !record(value.params)) fail();
+  keys(value.params, paramKeys);
+  if (Object.keys(value.params).length !== paramKeys.size ||
+      typeof value.params.shape !== "string" ||
+      typeof value.params.doubleSided !== "boolean" || typeof value.params.mirrorImage !== "boolean" ||
+      typeof value.params.supportColor !== "string" ||
+      ["diameter", "height", "totalThickness", "colorDepth", "layerHeight"].some(
+        (key) => typeof value.params[key] !== "number" || !Number.isFinite(value.params[key]) || Math.abs(value.params[key] as number) > 10000,
+      )) fail();
+  const params = value.params as unknown as CoasterParams;
+  if (validateParams(params).errors.length || !Number.isInteger(value.colorLimit) ||
+      (value.colorLimit as number) < 1 || (value.colorLimit as number) > 32) fail();
+  validateProjectCanvas(value.canvas);
+  return value as unknown as ProjectFile;
+}

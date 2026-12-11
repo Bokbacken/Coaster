@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { bambuColors, colorName } from "../utils/colors";
 
-export default function ColorPicker({ color, onChange }: { color: string; onChange: (color: string) => void }) {
-  const [recent, setRecent] = useState<string[]>(["#DC2626"]);
+export default function ColorPicker({ color, onChange, id = "draw", title = "Color palette" }: {
+  color: string; onChange: (color: string) => void; id?: string; title?: string;
+}) {
+  const [recent, setRecent] = useState<string[]>([]);
   const select = (value: string) => {
     const normalized = value.toUpperCase();
     onChange(normalized);
@@ -12,17 +14,17 @@ export default function ColorPicker({ color, onChange }: { color: string; onChan
   };
   return (
     <div className="control-section">
-      <h3>Color palette</h3>
+      <h3>{title}</h3>
       <div className="palette-swatches">{bambuColors.map(({ name, hex }) => (
-        <button type="button" key={hex} title={name} aria-label={`Draw in ${name}`} aria-pressed={color.toUpperCase() === hex} className={`swatch ${color.toUpperCase() === hex ? "selected" : ""}`} style={{ backgroundColor: hex }} onClick={() => select(hex)} />
+        <button type="button" key={hex} title={name} aria-label={`${id === "draw" ? "Draw in" : "Base color"} ${name}`} aria-pressed={color.toUpperCase() === hex} className={`swatch ${color.toUpperCase() === hex ? "selected" : ""}`} style={{ backgroundColor: hex }} onClick={() => select(hex)} />
       ))}</div>
-      <div className="custom-color"><input id="draw-color" aria-label="Custom drawing color" type="color" value={color} onChange={(event) => select(event.target.value)} /><label htmlFor="draw-color"><strong>{colorName(color)}</strong><small>{color.toUpperCase()}</small></label></div>
-      <label className="sr-only" htmlFor="filament-palette">Filament color</label>
-      <select id="filament-palette" value={bambuColors.some((item) => item.hex === color.toUpperCase()) ? color.toUpperCase() : ""} onChange={(event) => select(event.target.value)}>
+      <div className="custom-color"><input id={`${id}-color`} aria-label={id === "draw" ? "Custom drawing color" : "Custom base color"} type="color" value={color} onChange={(event) => select(event.target.value)} /><label htmlFor={`${id}-color`}><strong>{colorName(color)}</strong><small>{color.toUpperCase()}</small></label></div>
+      <label className="sr-only" htmlFor={`${id}-filament-palette`}>{id === "draw" ? "Filament color" : "Base filament color"}</label>
+      <select id={`${id}-filament-palette`} value={bambuColors.some((item) => item.hex === color.toUpperCase()) ? color.toUpperCase() : ""} onChange={(event) => select(event.target.value)}>
         <option value="" disabled>Custom color</option>
-        {bambuColors.map(({ name, hex }) => <option key={hex} value={hex}>Bambu · {name}</option>)}
+        {bambuColors.map(({ name, hex }) => <option key={hex} value={hex}>{name}</option>)}
       </select>
-      <div className="recent-colors"><span>Recent</span><div>{recent.map((hex) => <button key={hex} type="button" className="recent-swatch" style={{ backgroundColor: hex }} aria-label={`Recent ${colorName(hex)}`} title={colorName(hex)} onClick={() => select(hex)} />)}</div></div>
+      {recent.length > 0 && <div className="recent-colors"><span>Recent</span><div>{recent.map((hex) => <button key={hex} type="button" className="recent-swatch" style={{ backgroundColor: hex }} aria-label={`Recent ${id} ${colorName(hex)}`} title={colorName(hex)} onClick={() => select(hex)} />)}</div></div>}
     </div>
   );
 }

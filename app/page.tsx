@@ -8,6 +8,7 @@ import ParameterPanel from "./components/ParameterPanel";
 import Preview3D from "./components/Preview3D";
 import ToolBar from "./components/ToolBar";
 import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
+import { usedColors } from "./utils/colors";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -30,7 +31,9 @@ export default function Home() {
   const [history, setHistory] = useState([false, false]);
   const [busy, setBusy] = useState(false);
   const [canvasBusy, setCanvasBusy] = useState(false);
+  const [colorLimit, setColorLimit] = useState(12);
   const canvas = useRef<CanvasHandle>(null);
+  const designColors = usedColors(params.supportColor, snapshot?.colors ?? []);
 
   return (
     <div className="app-shell">
@@ -91,8 +94,19 @@ export default function Home() {
         <aside className="settings-panel panel" aria-label="Coaster settings">
           <div className="section-heading"><span>02</span><h2>Make it yours</h2></div>
           <fieldset disabled={busy}><ParameterPanel params={params} onChange={setParams} /></fieldset>
+          <div className="control-section filament-limit">
+            <label htmlFor="color-limit">Available filament colors <input id="color-limit" type="number" min={1} max={32} step={1} disabled={busy} value={colorLimit} onChange={(event) => {
+              const value = event.target.valueAsNumber;
+              if (Number.isFinite(value)) setColorLimit(Math.max(1, Math.min(32, Math.round(value))));
+            }} /></label>
+            <p aria-live="polite" className={designColors.length > colorLimit ? "color-warning" : ""}>
+              {designColors.length} possible colors, including base / {colorLimit} available.
+              {designColors.length > colorLimit && " Your design may exceed the limit. Hidden or covered colors may not appear in the export."}
+            </p>
+            <p>Final printable colors are checked before download.</p>
+          </div>
           <Preview3D snapshot={snapshot} params={params} />
-          <ExportButton snapshot={snapshot} params={params} disabled={canvasBusy} onBusyChange={setBusy} />
+          <ExportButton snapshot={snapshot} params={params} colorLimit={colorLimit} disabled={canvasBusy} onBusyChange={setBusy} />
           <p className="export-note">Multi-color 3MF · Bambu Studio<br />Generated on your device. No uploads.</p>
         </aside>
       </main>

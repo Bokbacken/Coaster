@@ -1,0 +1,159 @@
+export type ImageProcessingOptions = {
+  maxColors: number;
+  alphaThreshold?: number;
+  removeWhite?: boolean;
+  whiteThreshold?: number;
+  strengthen?: number;
+};
+
+export type PixelImage = { width: number; height: number; data: Uint8ClampedArray };
+
+type Bin = { key: number; r: number; g: number; b: number; count: number };
+type Box = { bins: Bin[]; count: number };
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, Number.isFinite(value) ? Math.round(value) : min));
+const hex = (r: number, g: number, b: number) =>
+  `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+const luminance = (r: number, g: number, b: number) => 299 * r + 587 * g + 114 * b;
+
+/**
+ * Reduce an image to opaque palette colors and transparent pixels. Input is not mutated.
+ * White removal applies to every pixel, not just pixels connected to the image edge.
+ */
+export function processImage(image: PixelImage, options: ImageProcessingOptions): PixelImage & { colors: string[] } {
+  const { width, height } = image;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+      width > 600 || height > 600 || image.data.length !== width * height * 4) {
+    throw new Error("Image must have valid dimensions no larger than 600 × 600 pixels.");
+  }
+  const maxColors = clamp(options.maxColors, 2, 16);
+  const alphaThreshold = clamp(options.alphaThreshold ?? 128, 1, 255);
+  const whiteThreshold = clamp(options.whiteThreshold ?? 245, 0, 255);
+  const bins = new Map<number, Bin>();
+  const keys = new Int32Array(width * height).fill(-1);
+  for (let i = 0; i < keys.length; i++) {
+    const p = i * 4;
+    const r = image.data[p], g = image.data[p + 1], b = image.data[p + 2];
+    if (image.data[p + 3] < alphaThreshold ||
+        (options.removeWhite && r >= whiteThreshold && g >= whiteThreshold && b >= whiteThreshold)) continue;
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    keys[i] = key;
+    const bin = bins.get(key);
+    if (bin) { bin.r += r; bin.g += g; bin.b += b; bin.count++; }
+    else bins.set(key, { key, r, g, b, count: 1 });
+  }
+  const entries = Array.from(bins.values(), (bin) => ({
+    ...bin, r: bin.r / bin.count, g: bin.g / bin.count, b: bin.b / bin.count,
+  }));
+  const boxes: Box[] = entries.length ? [{ bins: entries, count: entries.reduce((sum, bin) => sum + bin.count, 0) }] : [];
+  while (boxes.length < maxColors) {
+    let bestIndex = -1, bestScore = -1, bestChannel: "r" | "g" | "b" = "r";
+    for (let i = 0; i < boxes.length; i++) {
+      const box = boxes[i];
+      if (box.bins.length < 2) continue;
+      for (const [channel, weight] of [["r", 0.299], ["g", 0.587], ["b", 0.114]] as const) {
+        let min = 255, max = 0;
+        for (const bin of box.bins) { min = Math.min(min, bin[channel]); max = Math.max(max, bin[channel]); }
+        const score = (max - min) * Math.sqrt(weight) * Math.sqrt(box.count);
+        if (score > bestScore) { bestScore = score; bestIndex = i; bestChannel = channel; }
+      }
+    }
+    if (bestIndex < 0) break;
+    const box = boxes[bestIndex];
+    box.bins.sort((a, b) => a[bestChannel] - b[bestChannel] || a.key - b.key);
+    let split = 0, count = 0;
+    while (split < box.bins.length - 1 && count < box.count / 2) count += box.bins[split++].count;
+    boxes.splice(bestIndex, 1,
+      { bins: box.bins.slice(0, split), count },
+      { bins: box.bins.slice(split), count: box.count - count });
+  }
+  const palette = boxes.map((box) => {
+    let r = 0, g = 0, b = 0;
+    for (const bin of box.bins) { r += bin.r * bin.count; g += bin.g * bin.count; b += bin.b * bin.count; }
+    return [Math.round(r / box.count), Math.round(g / box.count), Math.round(b / box.count)] as const;
+  });
+  const mapping = new Map<number, number>();
+  for (const bin of entries) {
+    let best = 0, distance = Infinity;
+    palette.forEach(([r, g, b], index) => {
+      const d = 0.299 * (r - bin.r) ** 2 + 0.587 * (g - bin.g) ** 2 + 0.114 * (b - bin.b) ** 2;
+      if (d < distance) { best = index; distance = d; }
+    });
+    mapping.set(bin.key, best);
+  }
+  let indices = new Int8Array(keys.length).fill(-1);
+  for (let i = 0; i < keys.length; i++) if (keys[i] >= 0) indices[i] = mapping.get(keys[i])!;
+  const strength = clamp(options.strengthen ?? 0, 0, 3);
+  for (let step = 0; step < strength; step++) {
+    const next = new Int8Array(indices);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      let chosen = indices[index];
+      let darkest = chosen < 0 ? Infinity : luminance(...palette[chosen]);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        const candidate = indices[ny * width + nx];
+        if (candidate < 0) continue;
+        const light = luminance(...palette[candidate]);
+        if (light < darkest) { darkest = light; chosen = candidate; }
+      }
+      next[index] = chosen;
+    }
+    indices = next;
+  }
+  const data = new Uint8ClampedArray(width * height * 4);
+  const used = new Set<string>();
+  for (let i = 0; i < indices.length; i++) {
+    if (indices[i] < 0) continue;
+    const [r, g, b] = palette[indices[i]];
+    data.set([r, g, b, 255], i * 4);
+    used.add(hex(r, g, b));
+  }
+  return { width, height, data, colors: Array.from(used).sort() };
+}
+
+/** Read raster dimensions before asking the browser to decode potentially large images. */
+export function rasterDimensions(bytes: Uint8Array): { width: number; height: number } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ascii = (offset: number, text: string) =>
+    offset + text.length <= bytes.length && [...text].every((c, i) => bytes[offset + i] === c.charCodeAt(0));
+  if (bytes.length >= 24 && [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v) && ascii(12, "IHDR")) {
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  }
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let p = 2;
+    while (p + 4 <= bytes.length) {
+      if (bytes[p++] !== 0xff) break;
+      while (p < bytes.length && bytes[p] === 0xff) p++;
+      const marker = bytes[p++];
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (p + 2 > bytes.length) break;
+      const length = view.getUint16(p);
+      if (length < 2 || p + length > bytes.length) break;
+      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker) && length >= 7) {
+        return { width: view.getUint16(p + 5), height: view.getUint16(p + 3) };
+      }
+      p += length;
+    }
+  }
+  if (bytes.length >= 20 && ascii(0, "RIFF") && ascii(8, "WEBP")) {
+    let p = 12;
+    while (p + 8 <= bytes.length) {
+      const length = view.getUint32(p + 4, true), start = p + 8;
+      if (length > bytes.length - start) break;
+      if (ascii(p, "VP8X") && length >= 10)
+        return { width: 1 + bytes[start + 4] + (bytes[start + 5] << 8) + (bytes[start + 6] << 16), height: 1 + bytes[start + 7] + (bytes[start + 8] << 8) + (bytes[start + 9] << 16) };
+      if (ascii(p, "VP8L") && length >= 5 && bytes[start] === 0x2f) {
+        const bits = view.getUint32(start + 1, true);
+        return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+      }
+      if (ascii(p, "VP8 ") && length >= 10 && bytes[start + 3] === 0x9d && bytes[start + 4] === 0x01 && bytes[start + 5] === 0x2a)
+        return { width: view.getUint16(start + 6, true) & 0x3fff, height: view.getUint16(start + 8, true) & 0x3fff };
+      p = start + length + (length & 1);
+    }
+  }
+  throw new Error("Choose a valid PNG, JPEG, or WebP image (SVG is not supported).");
+}

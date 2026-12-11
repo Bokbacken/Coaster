@@ -1,5 +1,6 @@
 import type { CoasterParams, CoasterShape } from "../utils/types";
 import { validateParams } from "../utils/validators";
+import ColorPicker from "./ColorPicker";
 
 export default function ParameterPanel({ params, onChange }: { params: CoasterParams; onChange: (params: CoasterParams) => void }) {
   const update = <K extends keyof CoasterParams>(key: K, value: CoasterParams[K]) => onChange({ ...params, [key]: value });
@@ -20,7 +21,7 @@ export default function ParameterPanel({ params, onChange }: { params: CoasterPa
       {numeric("totalThickness", "Thickness", 1, 5, 0.1)}
       {numeric("colorDepth", "Color depth", 0.2, 1, 0.1)}
       <label className="number-control" htmlFor="layer-height">Layer height<select id="layer-height" value={params.layerHeight} onChange={(event) => update("layerHeight", Number(event.target.value))}><option value={0.2}>0.2 mm</option><option value={0.1}>0.1 mm</option></select></label>
-      <label className="number-control" htmlFor="base-color">Base filament<input id="base-color" type="color" value={params.supportColor} onChange={(event) => update("supportColor", event.target.value)} /></label>
+      <ColorPicker id="base" title="Base filament" color={params.supportColor} onChange={(value) => update("supportColor", value)} />
       <div className="options">
         <label><input type="checkbox" checked={params.doubleSided} onChange={(event) => update("doubleSided", event.target.checked)} /><span>Double-sided<small>Repeat the design underneath</small></span></label>
         <label><input type="checkbox" checked={params.mirrorImage} onChange={(event) => update("mirrorImage", event.target.checked)} /><span>Mirror design<small>Flip artwork horizontally</small></span></label>

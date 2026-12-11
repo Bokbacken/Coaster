@@ -8,6 +8,7 @@ import { floodFill, normalizeHex, rasterPalette, splinePath, type XY } from "../
 import { stampPaths } from "../utils/stamps";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool } from "../utils/types";
 import { layoutGlyphs, upperEdgePath } from "../utils/textGeometry";
+import { validateProjectCanvas } from "../utils/project";
 
 export interface Props {
   params: CoasterParams;
@@ -61,6 +62,18 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     redo: () => controllerRef.current?.redo(),
     clear: () => controllerRef.current?.clear(),
     deleteSelection: () => controllerRef.current?.deleteSelection(),
+    getProjectCanvas: () => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      return controllerRef.current.getProjectCanvas();
+    },
+    loadProjectCanvas: async (canvas) => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      await controllerRef.current.loadProjectCanvas(canvas);
+    },
+    addImportedImage: async (image, colors) => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      await controllerRef.current.addImportedImage(image, colors);
+    },
   }), []);
 
   useEffect(() => {
@@ -219,6 +232,71 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         propsRef.current.onBusyChange?.(value);
         configure();
         notifyHistory();
+      };
+      const getProjectCanvas = () => {
+        if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette"])));
+        return validateProjectCanvas(result);
+      };
+      const loadProjectCanvas = async (input: unknown) => {
+        if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
+        // Clone before validation so the caller cannot mutate the data during loading.
+        const serialized = JSON.stringify(input);
+        if (!serialized || serialized.length > 12 * 1024 * 1024) throw new Error("Project canvas is too large.");
+        const data: unknown = JSON.parse(serialized);
+        validateProjectCanvas(data);
+        setLocked(true);
+        const staging = new fabric.StaticCanvas(document.createElement("canvas"), { width: SIZE, height: SIZE });
+        try {
+          await staging.loadFromJSON(data as Parameters<typeof staging.loadFromJSON>[0], undefined, { signal: abort.signal });
+          if (disposed) throw new Error("The drawing editor was closed.");
+          const incoming = staging.getObjects();
+          staging.remove(...incoming);
+          const previous = objects();
+          cancel();
+          c.discardActiveObject();
+          try {
+            c.remove(...previous);
+            c.add(...incoming);
+            configure();
+            const json = JSON.stringify(c.toObject(["coasterPalette"]));
+            emit("Open project");
+            history.splice(0, history.length, { json, action: "Open project" });
+            historyIndex = 0;
+            setError("");
+          } catch (error) {
+            c.remove(...incoming);
+            c.add(...previous);
+            configure();
+            throw error;
+          }
+        } finally {
+          await staging.dispose();
+          if (!disposed) setLocked(false);
+        }
+      };
+      const addImportedImage = async (image: HTMLCanvasElement, colors: string[]) => {
+        if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
+        if (!(image instanceof HTMLCanvasElement) || image.width < 1 || image.height < 1 ||
+            image.width > 2048 || image.height > 2048 || !Array.isArray(colors) || colors.length > 32 ||
+            colors.some((color) => !/^#[0-9a-f]{6}$/i.test(color))) throw new Error("Invalid imported image.");
+        // Copy the pixels so later edits to the source canvas cannot change the design.
+        const copy = document.createElement("canvas");
+        copy.width = image.width;
+        copy.height = image.height;
+        const context = copy.getContext("2d");
+        if (!context) throw new Error("Canvas is unavailable.");
+        context.drawImage(image, 0, 0);
+        const object = new fabric.FabricImage(copy, {
+          left: SIZE / 2, top: SIZE / 2, originX: "center", originY: "center",
+          scaleX: Math.min(500 / image.width, 500 / image.height),
+          scaleY: Math.min(500 / image.width, 500 / image.height),
+        }) as ColoredObject;
+        object.coasterPalette = [...colors];
+        c.discardActiveObject();
+        c.add(object);
+        configure();
+        commit("Import image");
       };
       const restore = async (direction: number) => {
         if (locked || disposed || drawing || propsRef.current.disabled) return;
@@ -542,6 +620,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         commit("Draw pencil stroke");
       };
       const modified = () => commit("Transform selection");
+      const textChanged = () => commit("Edit text");
       const contextMenu = (event: Event) => event.preventDefault();
       const keyDown = (event: KeyboardEvent) => {
         if (propsRef.current.disabled) return;
@@ -569,12 +648,13 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       c.on("mouse:up", up);
       c.on("path:created", pathCreated);
       c.on("object:modified", modified);
+      c.on("text:changed", textChanged);
       c.upperCanvasEl.addEventListener("contextmenu", contextMenu);
       window.addEventListener("keydown", keyDown);
       controllerRef.current = {
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
-        clear, deleteSelection, configure, finishSpline,
+        clear, deleteSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage,
       };
       configure();
       setReady(true);
@@ -589,6 +669,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.off("mouse:up", up);
         c.off("path:created", pathCreated);
         c.off("object:modified", modified);
+        c.off("text:changed", textChanged);
       };
     }).catch(() => {
       if (!disposed) setError("The drawing editor could not be loaded. Please reload the page.");

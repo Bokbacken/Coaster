@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { CoasterParams, DesignSnapshot } from "../utils/types";
 import { validateParams } from "../utils/validators";
 
-export default function ExportButton({ snapshot, params, disabled = false, onBusyChange }: { snapshot: DesignSnapshot | null; params: CoasterParams; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
+export default function ExportButton({ snapshot, params, colorLimit, disabled = false, onBusyChange }: { snapshot: DesignSnapshot | null; params: CoasterParams; colorLimit: number; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -20,6 +20,12 @@ export default function ExportButton({ snapshot, params, disabled = false, onBus
       const { meshFromCanvas } = await import("../utils/meshToCoaster");
       const { generateCoaster3MF } = await import("../utils/generate3mf");
       const meshes = await meshFromCanvas(snapshot, params);
+      if (meshes.length > colorLimit && !window.confirm(
+        `This model contains ${meshes.length} filament colors including the base, exceeding your limit of ${colorLimit}. Export anyway?`,
+      )) {
+        setMessage("Export cancelled. Reduce colors or adjust the filament limit.");
+        return;
+      }
       setMessage("Packaging geometry and filament settings…");
       const blob = await generateCoaster3MF(meshes, params);
       const url = URL.createObjectURL(blob);

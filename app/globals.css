@@ -58,6 +58,10 @@ h3 { font-size: 11px; font-weight: 600; margin-bottom: 12px; }
 .text-controls .text-toggle { display: flex; align-items: center; gap: 7px; margin: 11px 0; font-size: 10px; }
 .text-toggle input { accent-color: #466f39; }
 .text-help { margin-top: 8px; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.filament-limit label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; }
+.filament-limit input { width: 58px; border: 1px solid var(--line); border-radius: 6px; padding: 7px; background: #fff; }
+.filament-limit p { margin-top: 7px; color: var(--muted); line-height: 1.5; font-size: 10px; }
+.filament-limit p.color-warning { color: #a53d33; font-weight: 600; }
 .history-buttons { display: flex; gap: 6px; margin: 21px 0 10px; }
 .history-buttons button { flex: 1; border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 8px 0; font-size: 11px; }
 .text-button { display: flex; justify-content: space-between; width: 100%; background: none; border: 0; color: #7b8179; padding: 7px 1px; font-size: 10px; }

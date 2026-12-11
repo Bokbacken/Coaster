@@ -41,6 +41,9 @@ export interface CanvasHandle {
   redo(): void;
   clear(): void;
   deleteSelection(): void;
+  getProjectCanvas(): unknown;
+  loadProjectCanvas(canvas: unknown): Promise<void>;
+  addImportedImage(image: HTMLCanvasElement, colors: string[]): Promise<void>;
 }
 
 /** One non-overlapping solid per filament; coordinates are in millimetres. */
