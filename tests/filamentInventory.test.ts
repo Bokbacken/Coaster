@@ -3,6 +3,7 @@ import test from "node:test";
 import { bambuColors } from "../app/utils/colors.ts";
 import {
   filamentPalette,
+  parseFilamentClipboard,
   parseFilamentInventory,
   serializeFilamentInventory,
   type FilamentInventoryItem,
@@ -52,4 +53,55 @@ test("palette prioritizes loaded AMS slots, then in-stock inventory, then built-
   assert.equal(palette.some(({ name }) => name === "Empty green"), false);
   assert.equal(palette.filter(({ hex }) => hex.toUpperCase() === "#DC2626").length, 1);
   assert.ok(palette.some(({ hex }) => hex === bambuColors[0].hex));
+});
+
+test("parses copied Bambu filament entries and AMS 2 Pro slots", () => {
+  const parsed = parseFilamentClipboard(`Bambu Lab PLA Basic
+1.75 mm
+|
+Svart
+· 10101
+·
+#000000
+|
+3DP-00M-759 · AMS · A1
+0 g
+/
+1000 g
+
+Bambu Lab PLA Basic
+1.75 mm
+|
+Kakaobrun
+· 10802
+·
+#6F5034
+|
+3DP-00M-759 · AMS 2 Pro · C2
+0 g
+/
+1000 g
+
+Bambu Lab PLA Basic
+1.75 mm
+|
+Indigolila
+· 10701
+·
+#482960
+0 g
+/
+1000 g`);
+  assert.deepEqual(parsed, [
+    { material: "PLA", name: "Svart", productCode: "10101", hex: "#000000", quantity: 1, amsSlot: "A1" },
+    { material: "PLA", name: "Kakaobrun", productCode: "10802", hex: "#6F5034", quantity: 1, amsSlot: "C2" },
+    { material: "PLA", name: "Indigolila", productCode: "10701", hex: "#482960", quantity: 1, amsSlot: "" },
+  ]);
+});
+
+test("rejects copied filament entries with invalid details or duplicate AMS slots", () => {
+  const copied = (color: string, slot: string) => `Bambu Lab PLA Basic 1.75 mm | ${color} · 10101 · #000000 | 3DP-00M-759 · AMS · ${slot} 0 g / 1000 g`;
+  assert.throws(() => parseFilamentClipboard("no filament data"), /No Bambu Lab filament entries/);
+  assert.throws(() => parseFilamentClipboard(copied("Black", "A1").replace("10101", "oops")), /could not be read/);
+  assert.throws(() => parseFilamentClipboard(`${copied("Black", "A1")}\n${copied("Blue", "A1")}`), /appears more than once/);
 });

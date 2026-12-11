@@ -15,6 +15,8 @@ export interface FilamentInventoryItem {
   amsSlot: AmsSlot | "";
 }
 
+export type ParsedFilamentEntry = Omit<FilamentInventoryItem, "id">;
+
 export const FILAMENT_INVENTORY_KEY = "coaster-filament-inventory-v1";
 const MAX_ITEMS = 500;
 
@@ -68,6 +70,39 @@ export function parseFilamentInventory(text: string): FilamentInventoryItem[] {
 export function serializeFilamentInventory(items: readonly FilamentInventoryItem[]): string {
   const validated = parseFilamentInventory(JSON.stringify({ version: 1, items }));
   return JSON.stringify({ version: 1, items: validated }, null, 2);
+}
+
+export function parseFilamentClipboard(text: string): ParsedFilamentEntry[] {
+  if (typeof text !== "string" || text.length > 100_000) {
+    throw new Error("Copied filament text is too large or invalid.");
+  }
+  const entries = text.trim().split(/(?=Bambu Lab\s+)/i).filter((entry) => /^Bambu Lab\s+/i.test(entry.trim()));
+  if (entries.length === 0) throw new Error("No Bambu Lab filament entries were found in the copied text.");
+
+  const slots = new Set<string>();
+  return entries.map((entry): ParsedFilamentEntry => {
+    const normalized = entry.replace(/\s+/g, " ").trim();
+    const match = normalized.match(
+      /^Bambu Lab\s+(.+?)\s+\d+(?:[.,]\d+)?\s*mm\s*\|\s*(.+?)\s*[·•]\s*(\d{5})\s*[·•]\s*(#[\da-f]{6})\s*\|\s*(.*)$/i,
+    );
+    if (!match) throw new Error("A copied filament entry could not be read. Copy the full filament details and try again.");
+    const [, materialLabel, name, productCode, hex, details] = match;
+    const materialMatch = materialLabel.match(/\b(PLA|PETG|ABS|ASA|TPU|PA|PC)\b/i);
+    if (!materialMatch) throw new Error(`Unsupported filament material in "${materialLabel}".`);
+
+    const slotMatch = details.match(/\bAMS(?:\s+2\s+Pro)?\s*[·•]\s*([A-D][1-4])\b/i);
+    const amsSlot = (slotMatch?.[1].toUpperCase() ?? "") as AmsSlot | "";
+    if (amsSlot && slots.has(amsSlot)) throw new Error(`AMS slot ${amsSlot} appears more than once in the copied text.`);
+    if (amsSlot) slots.add(amsSlot);
+    return {
+      material: materialMatch[1].toUpperCase() as FilamentMaterial,
+      name: name.trim(),
+      productCode,
+      hex: hex.toUpperCase(),
+      quantity: 1,
+      amsSlot,
+    };
+  });
 }
 
 /** Loaded AMS filament colors come first, followed by stocked and then suggested colors. */

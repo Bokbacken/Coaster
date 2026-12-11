@@ -89,6 +89,11 @@ h3 { font-size: 11px; font-weight: 600; margin-bottom: 12px; }
 .filament-backup button, .filament-backup label, .filament-form-actions button, .filament-row > button { display: inline-block; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: white; color: var(--ink); font-size: 10px; }
 .filament-backup label { cursor: pointer; }
 .filament-backup label.disabled { opacity: .45; cursor: not-allowed; }
+.filament-paste { display: grid; gap: 5px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcf9; }
+.filament-paste label, .filament-paste span { color: #59665a; font-size: 10px; line-height: 1.4; }
+.filament-paste textarea { width: 100%; min-width: 0; resize: vertical; border: 1px solid var(--line); border-radius: 5px; padding: 7px; background: white; color: var(--ink); font-family: inherit; font-size: 10px; line-height: 1.4; }
+.filament-paste button { justify-self: start; cursor: pointer; border: 1px solid #b2d887; border-radius: 6px; padding: 7px 9px; background: var(--accent); color: var(--ink); font-size: 10px; }
+.filament-paste button:disabled { opacity: .45; cursor: not-allowed; }
 .filament-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcf9; }
 .filament-form > label { display: grid; gap: 4px; min-width: 0; color: #59665a; font-size: 10px; }
 .filament-form input, .filament-form select, .filament-row input, .filament-row select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 5px; padding: 6px; background: white; color: var(--ink); font-size: 11px; }

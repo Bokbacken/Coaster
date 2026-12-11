@@ -7,6 +7,7 @@ import {
   FILAMENT_INVENTORY_KEY,
   filamentMaterials,
   filamentPalette,
+  parseFilamentClipboard,
   parseFilamentInventory,
   serializeFilamentInventory,
   type AmsSlot,
@@ -29,6 +30,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [clipboardText, setClipboardText] = useState("");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -130,6 +132,37 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
     }
   }
 
+  function importPastedList() {
+    try {
+      const imported = parseFilamentClipboard(clipboardText);
+      const next = [...items];
+      let slotConflicts = 0;
+      for (const entry of imported) {
+        const existingIndex = entry.productCode
+          ? next.findIndex((item) => item.material === entry.material && item.productCode === entry.productCode)
+          : -1;
+        const existing = existingIndex >= 0 ? next[existingIndex] : undefined;
+        const slotOccupied = Boolean(entry.amsSlot && next.some((item) => item.id !== existing?.id && item.amsSlot === entry.amsSlot));
+        if (slotOccupied) slotConflicts += 1;
+        const updated: FilamentInventoryItem = {
+          ...entry,
+          id: existing?.id ?? makeId(),
+          quantity: Math.max(existing?.quantity ?? 0, entry.quantity),
+          amsSlot: slotOccupied ? "" : entry.amsSlot,
+        };
+        if (existingIndex >= 0) next[existingIndex] = updated;
+        else next.push(updated);
+      }
+      const importedMessage = `${imported.length} filament${imported.length === 1 ? "" : "s"} imported. Each listed spool counts as one; the gram amount is not used.`;
+      const success = slotConflicts
+        ? `${importedMessage} ${slotConflicts} occupied AMS slot${slotConflicts === 1 ? " was" : "s were"} left unassigned; review the register.`
+        : importedMessage;
+      if (commit(next, success)) setClipboardText("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not read the copied filament list.");
+    }
+  }
+
   function exportFile() {
     try {
       const blob = new Blob([serializeFilamentInventory(items)], { type: "application/json" });
@@ -159,6 +192,12 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
             void importFile(file);
           }} />
         </label>
+      </div>
+      <div className="filament-paste">
+        <label htmlFor="filament-clipboard">Paste copied Bambu Lab filament list</label>
+        <textarea id="filament-clipboard" rows={5} value={clipboardText} disabled={disabled || !ready} placeholder="Paste the copied filament details here…" onChange={(event) => setClipboardText(event.target.value)} />
+        <button type="button" disabled={disabled || !ready || !clipboardText.trim()} onClick={importPastedList}>Import pasted list</button>
+        <span>Reads color, product code and AMS slot. Each listed entry adds one spool; the displayed gram amount is ignored.</span>
       </div>
       <form className="filament-form" onSubmit={submit}>
         <label>Material
