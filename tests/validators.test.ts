@@ -26,7 +26,7 @@ test("rejects out-of-range, non-finite, unsupported and unsafe parameters", () =
     assert.ok(validateParams({ ...defaults, diameter }).errors.length > 0);
   }
   assert.ok(validateParams({ ...defaults, totalThickness: 0 }).errors.length > 0);
-  assert.ok(validateParams({ ...defaults, height: 0 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, shape: "roundedRect", height: 0 }).errors.length > 0);
   assert.ok(validateParams({ ...defaults, layerHeight: 0.15 }).errors.length > 0);
   assert.ok(validateParams({ ...defaults, supportColor: '"><script>' }).errors.length > 0);
 });
@@ -40,4 +40,11 @@ test("volume is strictly below 100 cubic centimetres", () => {
 
 test("warns about a color layer thinner than one print layer", () => {
   assert.match(validateParams({ ...defaults, colorDepth: 0.1 }).warnings.join(), /thinner/);
+});
+
+test("irrelevant rectangle height cannot block other shapes", () => {
+  for (const shape of ["circle", "triangle", "cloud"] as const) {
+    assert.deepEqual(validateParams({ ...defaults, shape, height: NaN }).errors, []);
+  }
+  assert.ok(validateParams({ ...defaults, shape: "roundedRect", height: NaN }).errors.length > 0);
 });

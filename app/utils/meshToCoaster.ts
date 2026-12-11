@@ -1,17 +1,10 @@
 import type { ColorMesh, CoasterParams, DesignSnapshot } from "./types";
+import { assertValidParams } from "./geometry";
 import { validateParams } from "./validators.ts";
-
-export function assertValidParams(params: CoasterParams): void {
-  const { errors } = validateParams(params);
-  if (errors.length) throw new Error(errors.join(" "));
-  if (typeof params.doubleSided !== "boolean" || typeof params.mirrorImage !== "boolean") {
-    throw new Error("Mirror and double-sided settings must be boolean.");
-  }
-}
 
 /** Rasterization is capped at 200 × 200 pixels to bound export complexity. */
 export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterParams): Promise<ColorMesh[]> {
-  assertValidParams(params);
+  assertValidParams(params, validateParams);
   if (!snapshot || typeof snapshot.image !== "string" ||
       !/^data:image\/png;base64,/i.test(snapshot.image) || !Array.isArray(snapshot.colors)) {
     throw new Error("Expected a transparent PNG design and its color palette.");
@@ -33,23 +26,28 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
   const pixels = context.getImageData(0, 0, 200, 200).data;
   const worker = new Worker(new URL("../workers/geometry.worker.ts", import.meta.url), { type: "module" });
   return new Promise<ColorMesh[]>((resolve, reject) => {
-    worker.onmessage = (event: MessageEvent<{ meshes?: ColorMesh[]; error?: string }>) => {
+    const timer = setTimeout(() => {
       worker.terminate();
+      reject(new Error("Geometry generation timed out. Try a simpler design."));
+    }, 120_000);
+    const finish = () => { clearTimeout(timer); worker.terminate(); };
+    worker.onmessage = (event: MessageEvent<{ meshes?: ColorMesh[]; error?: string }>) => {
+      finish();
       if (event.data.error || !event.data.meshes) reject(new Error(event.data.error || "Geometry generation failed."));
       else resolve(event.data.meshes);
     };
     worker.onerror = (event) => {
-      worker.terminate();
+      finish();
       reject(new Error(event.message || "Geometry worker failed."));
     };
     worker.onmessageerror = () => {
-      worker.terminate();
+      finish();
       reject(new Error("Geometry worker returned an invalid response."));
     };
     try {
       worker.postMessage({ pixels, colors: snapshot.colors, params }, [pixels.buffer]);
     } catch (error) {
-      worker.terminate();
+      finish();
       reject(error);
     }
   });

@@ -4,14 +4,14 @@ import { useState } from "react";
 import type { CoasterParams, DesignSnapshot } from "../utils/types";
 import { validateParams } from "../utils/validators";
 
-export default function ExportButton({ snapshot, params, onBusyChange }: { snapshot: DesignSnapshot | null; params: CoasterParams; onBusyChange: (busy: boolean) => void }) {
+export default function ExportButton({ snapshot, params, disabled = false, onBusyChange }: { snapshot: DesignSnapshot | null; params: CoasterParams; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const invalid = validateParams(params).errors.length > 0;
 
   async function download() {
-    if (busy || invalid || !snapshot) return;
+    if (busy || disabled || invalid || !snapshot) return;
     setBusy(true);
     onBusyChange(true);
     setFailed(false);
@@ -42,7 +42,7 @@ export default function ExportButton({ snapshot, params, onBusyChange }: { snaps
 
   return (
     <div className="export-section">
-      <button type="button" className="export-button" disabled={busy || invalid || !snapshot} onClick={download}>{busy ? <><span className="spinner" /> Generating…</> : <><span aria-hidden="true">↧</span> Export as 3MF <span aria-hidden="true">↗</span></>}</button>
+      <button type="button" className="export-button" disabled={busy || disabled || invalid || !snapshot} onClick={download}>{busy ? <><span className="spinner" /> Generating…</> : <><span aria-hidden="true">↧</span> Export as 3MF <span aria-hidden="true">↗</span></>}</button>
       <p className={`export-status ${failed ? "error" : ""}`} role="status">{message}</p>
     </div>
   );

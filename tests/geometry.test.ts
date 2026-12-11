@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import ManifoldModule from "manifold-3d";
-import { meshFromRaster, shapePoints } from "../app/utils/geometry.ts";
+import { footprintArea, meshFromRaster, shapePoints } from "../app/utils/geometry.ts";
 import { validateParams } from "../app/utils/validators.ts";
 import { defaults, type ColorMesh, type CoasterParams } from "../app/utils/types.ts";
 
@@ -59,6 +59,19 @@ test("empty, base-colored, transparent and diagonally touching artwork", async (
   assert.equal(baseOnly.length, 1);
   const empty = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], params, manifold);
   assert.equal(empty.length, 1);
+});
+
+test("artwork is clipped exactly to the coaster outline", async () => {
+  const pixels = new Uint8ClampedArray(8 * 8 * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.set([255, 0, 0, 255], i);
+  const settings = { ...params, shape: "circle" as const, doubleSided: false };
+  const result = await meshFromRaster(pixels, 8, 8, ["#ff0000"], settings, manifold);
+  const base = toSolid(result[0]), red = toSolid(result[1]);
+  try {
+    const area = footprintArea(settings);
+    assert(Math.abs(red.volume() - area * settings.colorDepth) < 0.01);
+    assert(Math.abs(base.volume() - area * (settings.totalThickness - settings.colorDepth)) < 0.01);
+  } finally { base.delete(); red.delete(); }
 });
 
 test("all outlines have valid solids and invalid inputs are rejected", async () => {

@@ -1,13 +1,14 @@
 import JSZip from "jszip";
 import type { ColorMesh, CoasterParams } from "./types";
-import { assertValidParams } from "./meshToCoaster.ts";
+import { assertValidParams } from "./geometry.ts";
+import { validateParams } from "./validators.ts";
 
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!);
 
 /** Export one 3MF assembly whose components retain their individual filament assignments. */
 export async function generateCoaster3MF(meshes: ColorMesh[], params: CoasterParams): Promise<Blob> {
-  assertValidParams(params);
+  assertValidParams(params, validateParams);
   if (!Array.isArray(meshes) || !meshes.length) throw new Error("At least one color mesh is required.");
   const seen = new Set<string>();
   for (const mesh of meshes) {
@@ -36,7 +37,7 @@ export async function generateCoaster3MF(meshes: ColorMesh[], params: CoasterPar
     return `<object id="${i + 2}" type="model" name="${escapeXml(mesh.color.toUpperCase())}" pid="1" pindex="${i}"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`;
   }).join("");
   const components = meshes.map((_, i) => `<component objectid="${i + 2}"/>`).join("");
-  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><basematerials id="1">${materials}</basematerials>${objects}<object id="${assemblyId}" type="model" name="Coaster"><components>${components}</components></object></resources><build><item objectid="${assemblyId}"/></build></model>`;
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.05.00.00</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><metadata name="Designer">Coaster Studio</metadata><resources><basematerials id="1">${materials}</basematerials>${objects}<object id="${assemblyId}" type="model" name="Coaster"><components>${components}</components></object></resources><build><item objectid="${assemblyId}"/></build></model>`;
   const parts = meshes.map((mesh, i) =>
     `<part id="${i + 2}" subtype="normal_part"><metadata key="name" value="${escapeXml(mesh.color.toUpperCase())}"/><metadata key="extruder" value="${i + 1}"/></part>`).join("");
   const settings = `<?xml version="1.0" encoding="UTF-8"?><config><object id="${assemblyId}"><metadata key="name" value="Coaster"/>${parts}</object></config>`;
@@ -47,7 +48,13 @@ export async function generateCoaster3MF(meshes: ColorMesh[], params: CoasterPar
   zip.file("3D/3dmodel.model", model);
   zip.file("Metadata/model_settings.config", settings);
   zip.file("Metadata/project_settings.config", JSON.stringify({
+    name: "project_settings",
     filament_colour: colors, extruder_colour: colors, filament_type: colors.map(() => "PLA"),
+    filament_names: colors.map((color) => `Color ${color}`),
+    filament_self_index: colors.map((_, i) => String(i + 1)),
+    filament_extruder_variant: colors.map(() => "Direct Drive Standard"),
+    layer_height: String(params.layerHeight),
+    initial_layer_print_height: String(params.layerHeight),
   }));
   return zip.generateAsync({ type: "blob", mimeType: "model/3mf", compression: "DEFLATE" });
 }

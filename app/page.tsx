@@ -24,6 +24,7 @@ export default function Home() {
   const [snapshot, setSnapshot] = useState<DesignSnapshot | null>(null);
   const [history, setHistory] = useState([false, false]);
   const [busy, setBusy] = useState(false);
+  const [canvasBusy, setCanvasBusy] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
 
   return (
@@ -65,7 +66,7 @@ export default function Home() {
         <section className="drawing-panel" aria-label="Design workspace">
           <div className="canvas-heading"><div><span className="eyebrow">YOUR NEXT FAVORITE COASTER</span><h2>From a spark to a sip.</h2></div><span className="badge">Design canvas</span></div>
           <div className="canvas-stage" style={{ pointerEvents: busy ? "none" : undefined }} aria-busy={busy}>
-            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} onChange={setSnapshot} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
+            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> Autoscaled workspace · 600 × 600</span><span>100% design scale</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>
@@ -76,7 +77,7 @@ export default function Home() {
           <div className="section-heading"><span>02</span><h2>Make it yours</h2></div>
           <fieldset disabled={busy}><ParameterPanel params={params} onChange={setParams} /></fieldset>
           <Preview3D snapshot={snapshot} params={params} />
-          <ExportButton snapshot={snapshot} params={params} onBusyChange={setBusy} />
+          <ExportButton snapshot={snapshot} params={params} disabled={canvasBusy} onBusyChange={setBusy} />
           <p className="export-note">Multi-color 3MF · Bambu Studio<br />Generated on your device. No uploads.</p>
         </aside>
       </main>

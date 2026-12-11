@@ -2,6 +2,8 @@ import type { ColorMesh, CoasterParams } from "./types";
 import type { CrossSection, Manifold, ManifoldToplevel } from "manifold-3d";
 
 type Point = [number, number];
+const stablePoints = (points: Point[]): Point[] =>
+  points.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
 
 /** Outline in the same 600 × 600 coordinate system as the design canvas. */
 export function shapePoints(params: CoasterParams, segments = 128): Point[] {
@@ -9,7 +11,7 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
   const points: Point[] = [];
   if (params.shape === "triangle") {
     const h = 300 * Math.sqrt(3);
-    return [[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]];
+    return stablePoints([[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]]);
   }
   if (params.shape === "roundedRect") {
     const scale = 600 / Math.max(params.diameter, params.height);
@@ -24,7 +26,7 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
         points.push([300 + cx + r * Math.cos(a), 300 + cy + r * Math.sin(a)]);
       }
     });
-    return points;
+    return stablePoints(points);
   }
   for (let i = 0; i < n; i++) {
     const a = 2 * Math.PI * i / n;
@@ -35,9 +37,9 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
     const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
     const minX = Math.min(...xs), maxX = Math.max(...xs);
     const minY = Math.min(...ys), maxY = Math.max(...ys);
-    return points.map(([x, y]) => [600 * (x - minX) / (maxX - minX), 600 * (y - minY) / (maxY - minY)]);
+    return stablePoints(points.map(([x, y]) => [600 * (x - minX) / (maxX - minX), 600 * (y - minY) / (maxY - minY)]));
   }
-  return points;
+  return stablePoints(points);
 }
 
 /** Physical outline area in mm², using the same polygon as the exported mesh. */
@@ -50,6 +52,16 @@ export function footprintArea(params: CoasterParams): number {
     twiceArea += x1 * y2 - x2 * y1;
   }
   return Math.abs(twiceArea) * scale * scale / 2;
+}
+
+export function assertValidParams(
+  params: CoasterParams, validate: (params: CoasterParams) => { errors: string[] },
+): void {
+  const { errors } = validate(params);
+  if (errors.length) throw new Error(errors.join(" "));
+  if (typeof params.doubleSided !== "boolean" || typeof params.mirrorImage !== "boolean") {
+    throw new Error("Mirror and double-sided settings must be boolean.");
+  }
 }
 
 /** Pixel-edge contours, merged vertically where consecutive runs match. */

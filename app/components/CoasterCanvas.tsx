@@ -18,6 +18,7 @@ export interface Props {
   disabled?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
@@ -32,7 +33,7 @@ const hints: Record<Tool, string> = {
   rect: "Drag to draw a filled rectangle.",
   circle: "Drag to draw a filled circle.",
   spline: "Click at least 5 points, then right-click or choose Finish spline. Escape cancels.",
-  fill: "Click a connected color region to fill it, within the coaster outline.",
+  fill: "Click a connected color region within the outline. Fill flattens the design; undo restores objects.",
   eraser: "Drag to erase to transparency. Erasing flattens the current design; undo restores objects.",
   stamp: "Click to place a stamp. Use Select to move, resize, or rotate it.",
 };
@@ -203,6 +204,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const setLocked = (value: boolean) => {
         locked = value;
         setBusy(value);
+        propsRef.current.onBusyChange?.(value);
         configure();
         notifyHistory();
       };
@@ -212,13 +214,14 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (next < 0 || next >= history.length) return;
         cancel();
         c.discardActiveObject();
+        const action = direction < 0 ? history[historyIndex].action : history[next].action;
         setLocked(true);
         try {
           await c.loadFromJSON(history[next].json, undefined, { signal: abort.signal });
           if (disposed) return;
           historyIndex = next;
           setError("");
-          emit(`${direction < 0 ? "Undo" : "Redo"}: ${history[next].action}`);
+          emit(`${direction < 0 ? "Undo" : "Redo"}: ${action}`);
         } catch {
           if (!disposed) setError("History could not be restored. Your current design has been kept.");
         } finally {
@@ -507,6 +510,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       emit("Empty design");
       notifyHistory();
       cleanup = () => {
+        if (locked) propsRef.current.onBusyChange?.(false);
         window.removeEventListener("keydown", keyDown);
         c.upperCanvasEl.removeEventListener("contextmenu", contextMenu);
         c.off("mouse:down", down);

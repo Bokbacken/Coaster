@@ -1,5 +1,5 @@
-import { meshFromRaster } from "../utils/geometry";
-import { assertValidParams } from "../utils/meshToCoaster";
+import { assertValidParams, meshFromRaster } from "../utils/geometry";
+import { validateParams } from "../utils/validators";
 import type { CoasterParams } from "../utils/types";
 
 // Load the ESM runtime as an asset: its Node-only imports must not be bundled
@@ -10,7 +10,7 @@ globalThis.onmessage = async (event: MessageEvent<{
   pixels: Uint8ClampedArray; colors: string[]; params: CoasterParams;
 }>) => {
   try {
-    assertValidParams(event.data.params);
+    assertValidParams(event.data.params, validateParams);
     const { default: ManifoldModule } = await import(
       /* webpackIgnore: true */ /* turbopackIgnore: true */ manifoldUrl.href
     ) as typeof import("manifold-3d");
