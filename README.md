@@ -19,6 +19,8 @@ Start the development server on the Pi with `npm run dev -- --hostname 0.0.0.0`,
 
 ## Design and print
 
+- Use the **File** menu to save/open an editable project and the **Image** menu to import and simplify a raster image. The horizontal toolbar immediately below the menus contains the drawing tools and undo/redo.
+- Tool-specific options stay together in the left **Tool settings** panel. Text content, typeface, size and curved-placement settings are grouped in its Text section.
 - Choose a circle, equilateral triangle, rounded rectangle or cloud. Width/diameter is 50–200 mm; rounded rectangles have an independent height.
 - Draw with a pencil, two-click line, drag rectangle/circle or smooth spline. A spline needs at least five clicks; right-click or use **Finish spline** to complete it.
 - Fill a connected region, erase an area, or place a heart, star, diamond or 2×2 grid from the stamp library. Select objects to move, scale and rotate.
@@ -26,6 +28,7 @@ Start the development server on the Pi with `npm run dev -- --hostname 0.0.0.0`,
 - Choose the base filament from the same preset palette or use a custom hex color. The preset colors are convenient approximations, not guaranteed matches to specific filament spools.
 - Set **Available filament colors** to the number you can use (default 12). The base counts as one color; equal hex colors count once. The live count may include covered objects. Export checks the actual color meshes and asks for confirmation if the limit is exceeded. Verify the AMS slot mapping in Bambu Studio.
 - Use **Import image** for PNG, JPEG or WebP (up to 10 MB). Reduce the number of colors, optionally remove near-white pixels, and strengthen dark contours before placing the preview. Strengthening may merge details; removing white affects all near-white pixels, not just the background. Imported images are raster objects that can be moved, rotated and scaled.
+- Imported images can use up to 16 solid colors. A 256-color mixing mode is not currently supported: the 3MF contains separate solid parts and does not configure Bambu Studio's mixing feature.
 - Use **Save project** to download an editable JSON project; use **Open project** to restore the artwork, coaster parameters and filament limit. Opening a project replaces the current design and starts a new undo history. Use **Export as 3MF** separately for printing.
 - Add text in the Text settings, choose a typeface and physical size, then click the coaster to place it. Select placed text to move, rotate or resize it. Turn on **Follow coaster top edge** to curve letters along the outline; set the gap from the outside of the letters to the edge in millimetres. Curved text is placed as grouped letters and is no longer editable as a single text string.
 - Use **Z** / **Y** to undo/redo, **Delete** to remove a selection, and **Shift+C** to clear. Shortcuts do not interfere with typing in controls.

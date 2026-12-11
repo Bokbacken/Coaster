@@ -4,11 +4,10 @@ import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import ExportButton from "./components/ExportButton";
+import MenuBar from "./components/MenuBar";
 import ParameterPanel from "./components/ParameterPanel";
 import Preview3D from "./components/Preview3D";
 import ToolBar from "./components/ToolBar";
-import ImageImport from "./components/ImageImport";
-import ProjectControls from "./components/ProjectControls";
 import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
 import { usedColors } from "./utils/colors";
 
@@ -44,21 +43,35 @@ export default function Home() {
         <div className="header-badges"><span className="badge"><span className="status-dot" /> Local & private</span><span className="version">V1.0</span></div>
       </header>
 
+      <MenuBar
+        canvas={canvas}
+        params={params}
+        colorLimit={colorLimit}
+        disabled={busy || canvasBusy || !snapshot}
+        onOpen={(loadedParams, limit) => {
+          setParams(loadedParams);
+          setColorLimit(limit);
+          setTool("select");
+        }}
+        onImport={async (image, colors) => {
+          if (!canvas.current) throw new Error("The editor is not ready yet.");
+          await canvas.current.addImportedImage(image, colors);
+          setTool("select");
+        }}
+      />
+      <div className="toolstrip">
+        <span className="toolstrip-label">Tools</span>
+        <ToolBar tool={tool} onToolChange={setTool} />
+        <div className="toolstrip-history" aria-label="History">
+          <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶</button>
+          <button type="button" disabled={!history[1] || busy || canvasBusy} onClick={() => canvas.current?.redo()} title="Redo (Y)" aria-label="Redo">↷</button>
+        </div>
+      </div>
+
       <main className="workspace">
         <aside className="tools-panel panel" aria-label="Drawing tools">
-          <div className="section-heading"><span>01</span><h2>Make your mark</h2></div>
+          <div className="section-heading"><span>01</span><h2>Tool settings</h2></div>
           <fieldset disabled={busy || canvasBusy}>
-            <ToolBar tool={tool} onToolChange={setTool} />
-            <ProjectControls canvas={canvas} params={params} colorLimit={colorLimit} disabled={busy || canvasBusy || !snapshot} onOpen={(loadedParams, limit) => {
-              setParams(loadedParams);
-              setColorLimit(limit);
-              setTool("select");
-            }} />
-            <ImageImport disabled={busy || canvasBusy || !snapshot} maxColors={colorLimit} onImport={async (image, colors) => {
-              if (!canvas.current) throw new Error("The editor is not ready yet.");
-              await canvas.current.addImportedImage(image, colors);
-              setTool("select");
-            }} />
             <ColorPicker color={color} onChange={setColor} />
             <div className="control-section">
               <label className="range-label" htmlFor="brush-size">Brush width <output>{brushSize} px</output></label>
@@ -83,10 +96,6 @@ export default function Home() {
               <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => setCurvedText(event.target.checked)} /><span>Follow coaster top edge</span></label>
               {curvedText && <label className="number-control" htmlFor="text-inset">Gap from edge<input id="text-inset" type="number" min={0} max={20} step={0.5} value={textInsetMm} onChange={(event) => setTextInsetMm(Number(event.target.value))} /><span>mm</span></label>}
               <p className="text-help">{curvedText ? "Text follows the top edge; the gap is measured from the outside of the letters." : "Click the canvas to place. Select the text to move, rotate or resize it."}</p>
-            </div>
-            <div className="history-buttons">
-              <button type="button" disabled={!history[0]} onClick={() => canvas.current?.undo()} title="Undo (Z)">↶ Undo</button>
-              <button type="button" disabled={!history[1]} onClick={() => canvas.current?.redo()} title="Redo (Y)">↷ Redo</button>
             </div>
             <button type="button" className="text-button delete-button" onClick={() => canvas.current?.deleteSelection()}>Delete selection</button>
             <button type="button" className="text-button" onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }}>Clear canvas <kbd>⇧ C</kbd></button>

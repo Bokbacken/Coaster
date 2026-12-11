@@ -28,7 +28,9 @@ test("quantization is deterministic, bounded and palette exactly matches output"
   const before = input.data.slice();
   const a = processImage(input, { maxColors: 6, strengthen: 2 });
   const b = processImage(input, { maxColors: 6, strengthen: 2 });
+  const maximum = processImage(input, { maxColors: 256 });
   assert.deepEqual(a, b);
+  assert.ok(maximum.colors.length <= 16);
   assert.deepEqual(input.data, before);
   assert.ok(a.colors.length <= 6);
   const actual = new Set(rgb(a.data).filter((pixel) => pixel[3]).map((pixel) =>

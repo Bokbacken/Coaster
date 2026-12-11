@@ -104,6 +104,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
       <h3 id={`${id}-heading`}>Import image</h3>
       <p>PNG, JPEG or WebP, up to 10 MB. Images are processed locally and resized to fit 600 × 600 pixels. Sources are limited to 8192 pixels per side and 24 megapixels.</p>
       <p>The color reduction applies to this image only, not the entire design or base filament. Check the total design colors separately.</p>
+      <p>Imported images support up to 16 solid colors. 256-color mixing is not available: the 3MF export creates separate solid filament parts and does not configure Bambu Studio mixing.</p>
       <fieldset disabled={disabled || placing}>
         <label htmlFor={`${id}-file`}>Choose image</label>
         <input id={`${id}-file`} type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
