@@ -45,6 +45,7 @@ export default function Home() {
   const [histories, setHistories] = useState<[[boolean, boolean], [boolean, boolean]]>([[false, false], [false, false]]);
   const [singleSelections, setSingleSelections] = useState<[boolean, boolean]>([false, false]);
   const [selections, setSelections] = useState<[SelectionCapabilities, SelectionCapabilities]>([noSelection, noSelection]);
+  const [alignmentTarget, setAlignmentTarget] = useState<"selection" | "plate">("selection");
   const [hasClipboard, setHasClipboard] = useState(false);
   const clipboard = useRef<ObjectClipboard | null>(null);
   const [imageSelections, setImageSelections] = useState<[ImageSelection | null, ImageSelection | null]>([null, null]);
@@ -237,12 +238,14 @@ export default function Home() {
               <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(1)} title="Move one selected object forward">↑ <span>Forward</span></button>
               <button type="button" disabled={busy || canvasBusy || !selections[side].canGroup} onClick={() => canvas.current?.groupSelection()} title="Group selected objects, preserving their colors">Group</button>
               <button type="button" disabled={busy || canvasBusy || !selections[side].canUngroup} onClick={() => canvas.current?.ungroupSelection()} title="Ungroup the selected group">Ungroup</button>
-              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("left")} title="Align selected objects to the left edge">Align left</button>
-              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("hcenter")} title="Center selected objects horizontally">Center H</button>
-              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("right")} title="Align selected objects to the right edge">Align right</button>
-              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("top")} title="Align selected objects to the top edge">Align top</button>
-              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("vcenter")} title="Center selected objects vertically">Center V</button>
-              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("bottom")} title="Align selected objects to the bottom edge">Align bottom</button>
+              <label>Align to <select aria-label="Alignment target" value={alignmentTarget} onChange={(event) => setAlignmentTarget(event.target.value as "selection" | "plate")}><option value="selection">Selection</option><option value="plate">Coaster</option></select></label>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("left", alignmentTarget)} title="Align selected objects to the left edge">Align left</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("hcenter", alignmentTarget)} title="Center selected objects horizontally">Center H</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("right", alignmentTarget)} title="Align selected objects to the right edge">Align right</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("top", alignmentTarget)} title="Align selected objects to the top edge">Align top</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("vcenter", alignmentTarget)} title="Center selected objects vertically">Center V</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("bottom", alignmentTarget)} title="Align selected objects to the bottom edge">Align bottom</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => canvas.current?.alignSelection("geometric", alignmentTarget)} title="Align polygon and star area centroids; other objects use their bounding-box centers">Geometric center</button>
               <button type="button" disabled={busy || canvasBusy} onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }} title="Clear canvas (Shift+C)" aria-label="Clear canvas">⌧ <span>Clear</span> <kbd>⇧ C</kbd></button>
             </div>
           </div>

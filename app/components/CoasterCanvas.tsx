@@ -2,7 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
-import { drawingShapePoints, physicalScale, shapePoints } from "../utils/geometry";
+import { drawingShapePoints, physicalScale, polygonCentroid, shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
@@ -90,7 +90,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     copySelection: () => controllerRef.current?.copySelection(),
     pasteSelection: () => controllerRef.current?.pasteSelection(),
     moveSelection: (direction) => controllerRef.current?.moveSelection(direction),
-    alignSelection: (alignment) => controllerRef.current?.alignSelection(alignment),
+    alignSelection: (alignment, target) => controllerRef.current?.alignSelection(alignment, target),
     groupSelection: () => controllerRef.current?.groupSelection(),
     ungroupSelection: () => controllerRef.current?.ungroupSelection(),
     getProjectCanvas: () => {
@@ -787,16 +787,18 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.requestRenderAll();
         commit(direction > 0 ? "Move layer forward" : "Move layer backward");
       };
-      const alignSelection = (alignment: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => {
+      const alignSelection: CanvasHandle["alignSelection"] = (alignment, target) => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
-        if (selected.length < 2) return;
+        if (selected.length < (target === "plate" ? 1 : 2)) return;
         c.discardActiveObject();
         const bounds = selected.map((object) => object.getBoundingRect());
-        const left = Math.min(...bounds.map((rect) => rect.left));
-        const top = Math.min(...bounds.map((rect) => rect.top));
-        const right = Math.max(...bounds.map((rect) => rect.left + rect.width));
-        const bottom = Math.max(...bounds.map((rect) => rect.top + rect.height));
+        const plate = shapePoints(propsRef.current.params);
+        const left = target === "plate" ? Math.min(...plate.map(([x]) => x)) : Math.min(...bounds.map((rect) => rect.left));
+        const top = target === "plate" ? Math.min(...plate.map(([, y]) => y)) : Math.min(...bounds.map((rect) => rect.top));
+        const right = target === "plate" ? Math.max(...plate.map(([x]) => x)) : Math.max(...bounds.map((rect) => rect.left + rect.width));
+        const bottom = target === "plate" ? Math.max(...plate.map(([, y]) => y)) : Math.max(...bounds.map((rect) => rect.top + rect.height));
+        const geometricTarget = target === "plate" ? polygonCentroid(plate) ?? [(left + right) / 2, (top + bottom) / 2] : [(left + right) / 2, (top + bottom) / 2];
         const horizontalTarget = alignment === "left" ? left
           : alignment === "right" ? right
             : (left + right) / 2;
@@ -805,17 +807,28 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             : (top + bottom) / 2;
         selected.forEach((object, index) => {
           const rect = bounds[index];
+          const vertices = object instanceof fabric.Polygon ? object.points
+            : object instanceof fabric.Path && (object as ColoredObject).editableDrawingShape
+              ? object.path.filter((command) => command[0] === "M" || command[0] === "L").map((command) => ({ x: command[1] as number, y: command[2] as number }))
+              : null;
+          const center = vertices && (object instanceof fabric.Polygon || object instanceof fabric.Path)
+            ? polygonCentroid(vertices.map((point) => {
+              const p = fabric.util.transformPoint(new fabric.Point(point.x - object.pathOffset.x, point.y - object.pathOffset.y), object.calcTransformMatrix());
+              return [p.x, p.y];
+            })) ?? [rect.left + rect.width / 2, rect.top + rect.height / 2]
+            : [rect.left + rect.width / 2, rect.top + rect.height / 2];
           const dx = alignment === "left" ? horizontalTarget - rect.left
             : alignment === "right" ? horizontalTarget - (rect.left + rect.width)
-              : alignment === "hcenter" ? horizontalTarget - (rect.left + rect.width / 2) : 0;
+              : alignment === "hcenter" ? horizontalTarget - (rect.left + rect.width / 2)
+                : alignment === "geometric" ? geometricTarget[0] - center[0] : 0;
           const dy = alignment === "top" ? verticalTarget - rect.top
             : alignment === "bottom" ? verticalTarget - (rect.top + rect.height)
-              : alignment === "vcenter" ? verticalTarget - (rect.top + rect.height / 2) : 0;
+              : alignment === "vcenter" ? verticalTarget - (rect.top + rect.height / 2)
+                : alignment === "geometric" ? geometricTarget[1] - center[1] : 0;
           object.set({ left: object.left + dx, top: object.top + dy });
           object.setCoords();
         });
-        const selection = new fabric.ActiveSelection(selected, { canvas: c });
-        c.setActiveObject(selection);
+        c.setActiveObject(selected.length === 1 ? selected[0] : new fabric.ActiveSelection(selected, { canvas: c }));
         c.requestRenderAll();
         commit(`Align selection ${alignment}`);
       };

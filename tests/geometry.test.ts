@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import ManifoldModule from "manifold-3d";
-import { drawingShapePoints, footprintArea, meshFromRaster, physicalScale, polygonHeight, polygonWithHeight, roundingIsLimited, shapePoints, starDepthLimits, unlockedPolygon } from "../app/utils/geometry.ts";
+import { drawingShapePoints, footprintArea, meshFromRaster, physicalScale, polygonCentroid, polygonHeight, polygonWithHeight, roundingIsLimited, shapePoints, starDepthLimits, unlockedPolygon } from "../app/utils/geometry.ts";
 import { generateCoaster3MF } from "../app/utils/generate3mf.ts";
 import JSZip from "jszip";
 import { validateParams } from "../app/utils/validators.ts";
@@ -21,6 +21,19 @@ function toSolid(mesh: ColorMesh) {
     numProp: 3, vertProperties: new Float32Array(mesh.vertices), triVerts: new Uint32Array(mesh.triangles),
   }));
 }
+
+test("geometric centroid follows triangle medians for different sizes and corner radii", () => {
+  for (const [size, radius] of [[120, 0], [100, 1], [80, 2], [60, 1]]) {
+    const outline = drawingShapePoints({ ...defaults, shape: "polygon", polygonSides: 3, polygonEqualSides: true, outerCornerRadius: radius }, [0, 0], [size, size], 0.25);
+    const center = polygonCentroid(outline)!;
+    const top = Math.min(...outline.map(([, y]) => y)), bottom = Math.max(...outline.map(([, y]) => y));
+    const left = Math.min(...outline.map(([x]) => x)), right = Math.max(...outline.map(([x]) => x));
+    assert(Math.abs(center[0] - (left + right) / 2) < 0.01);
+    assert(center[1] > (top + bottom) / 2);
+  }
+  assert.deepEqual(polygonCentroid([[0, 0], [6, 0], [0, 9]]), [2, 3]);
+  assert.equal(polygonCentroid([[0, 0], [1, 1], [2, 2]]), null);
+});
 
 test("dragged polygon and star preserve physical shape parameters and drag direction", () => {
   const shape = { ...defaults, shape: "polygon" as const, polygonEqualSides: false, outerCornerRadius: 2, compensateRounding: true };

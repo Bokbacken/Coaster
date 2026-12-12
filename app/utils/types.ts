@@ -87,7 +87,7 @@ export interface CanvasHandle {
   copySelection(): void;
   pasteSelection(): void;
   moveSelection(direction: -1 | 1): void;
-  alignSelection(alignment: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom"): void;
+  alignSelection(alignment: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom" | "geometric", target: "selection" | "plate"): void;
   groupSelection(): void;
   ungroupSelection(): void;
   getProjectCanvas(): unknown;

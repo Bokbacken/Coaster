@@ -6,6 +6,20 @@ type Point = [number, number];
 const stablePoints = (points: Point[]): Point[] =>
   points.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
 
+/** Area centroid of a closed outline; degenerate outlines have no area centroid. */
+export function polygonCentroid(points: Point[]): Point | null {
+  if (points.length < 3) return null;
+  let twiceArea = 0, x = 0, y = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay] = points[i], [bx, by] = points[(i + 1) % points.length];
+    const cross = ax * by - bx * ay;
+    twiceArea += cross;
+    x += (ax + bx) * cross;
+    y += (ay + by) * cross;
+  }
+  return Math.abs(twiceArea) < 1e-8 ? null : [x / (3 * twiceArea), y / (3 * twiceArea)];
+}
+
 /** Physical size represented by the 600-unit design canvas, in millimetres. */
 export function physicalScale(params: CoasterParams): number {
   if (params.shape === "polygon") {

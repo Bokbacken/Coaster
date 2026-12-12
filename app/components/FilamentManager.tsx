@@ -89,12 +89,23 @@ export default function FilamentManager({ disabled, onPaletteChange, onAmsCountC
       setError("Enter a filament name and, if known, a five-digit Bambu product code.");
       return;
     }
-    if (draft.amsSlot && items.some((item) => item.amsSlot === draft.amsSlot && item.id !== editingId)) {
-      setError(`AMS slot ${draft.amsSlot} is already assigned.`);
-      return;
+    const occupant = draft.amsSlot
+      ? items.find((item) => item.amsSlot === draft.amsSlot && item.id !== editingId)
+      : undefined;
+    const currentItem = editingId ? items.find((item) => item.id === editingId) : undefined;
+    if (occupant) {
+      if (currentItem?.amsSlot) {
+        setError(`AMS slot ${draft.amsSlot} is already assigned.`);
+        return;
+      }
+      if (!window.confirm(`Replace ${occupant.name} in AMS slot ${draft.amsSlot} with ${name}?`)) return;
     }
     const nextItem: FilamentInventoryItem = { ...draft, id: editingId ?? makeId(), name, hex: draft.hex.toUpperCase() };
-    const next = editingId ? items.map((item) => item.id === editingId ? nextItem : item) : [...items, nextItem];
+    const next: FilamentInventoryItem[] = items.map((item) => {
+      if (item.id === occupant?.id) return { ...item, amsSlot: "" };
+      return item.id === editingId ? nextItem : item;
+    });
+    if (!editingId) next.push(nextItem);
     if (commit(next, editingId ? "Filament updated." : "Filament added.")) {
       setDraft(emptyDraft);
       setEditingId(null);
@@ -112,11 +123,21 @@ export default function FilamentManager({ disabled, onPaletteChange, onAmsCountC
   }
 
   function updateItem(id: string, patch: Partial<Pick<FilamentInventoryItem, "quantity" | "amsSlot">>) {
-    if (patch.amsSlot && items.some((item) => item.id !== id && item.amsSlot === patch.amsSlot)) {
-      setError(`AMS slot ${patch.amsSlot} is already assigned.`);
-      return;
+    const currentItem = items.find((item) => item.id === id);
+    const occupant = patch.amsSlot
+      ? items.find((item) => item.id !== id && item.amsSlot === patch.amsSlot)
+      : undefined;
+    if (occupant) {
+      if (currentItem?.amsSlot) {
+        setError(`AMS slot ${patch.amsSlot} is already assigned.`);
+        return;
+      }
+      if (!window.confirm(`Replace ${occupant.name} in AMS slot ${patch.amsSlot} with ${currentItem?.name ?? "this filament"}?`)) return;
     }
-    commit(items.map((item) => item.id === id ? { ...item, ...patch } : item), "Filament register saved.");
+    commit(items.map((item) => {
+      if (item.id === occupant?.id) return { ...item, amsSlot: "" };
+      return item.id === id ? { ...item, ...patch } : item;
+    }), "Filament register saved.");
   }
 
   async function importFile(file: File | undefined) {
