@@ -35,6 +35,25 @@ test("through-color is an optional boolean on imported images only", () => {
   assert.throws(() => parse(project({ objects: [{ type: "Rect", throughColor: true }] })));
 });
 
+test("validates bounded editable text metadata without affecting legacy groups", () => {
+  const editableText = {
+    textValue: "Hello", textSizeMm: 5, textFont: "Arial", wordArtStyle: "boldItalic",
+    textSpacingMm: 1, textPathMode: true, textPathPointCount: 3,
+    textShadowEnabled: true, textShadowColor: "#123456", textShadowOffsetMm: 1,
+    color: "#FFFFFF", points: [[0, 0], [10, -5], [20, 0]], mmPerPixel: 0.2,
+  };
+  const canvas = { objects: [{ type: "Group", objects: [], editableText }] };
+  assert.deepEqual(validateProjectCanvas(canvas), canvas);
+  for (const bad of [
+    { points: [[0, 0]] }, { points: [[0, 0], [10, Infinity], [20, 0]] },
+    { textSpacingMm: -3 }, { textValue: "x".repeat(201) }, { color: "red" },
+    { textShadowOffsetMm: 6 }, { mmPerPixel: 0 }, { unexpected: true },
+  ]) {
+    assert.throws(() => validateProjectCanvas({ objects: [{ type: "Group", objects: [], editableText: { ...editableText, ...bad } }] }));
+  }
+  assert.throws(() => validateProjectCanvas({ objects: [{ type: "Rect", editableText }] }));
+});
+
 test("rejects remote, nested, non-PNG and oversized image data", () => {
   for (const src of ["https://example.com/image.png", "data:image/svg+xml;base64,PHN2Zz4=", png.replace("AAAAEAAAAB", "AAAJAAAAAA")]) {
     assert.throws(() => parse(project({ objects: [{ type: "Group", objects: [{ type: "Image", src }] }] })));

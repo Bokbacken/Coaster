@@ -7,7 +7,7 @@ import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool, WordArtStyle } from "../utils/types";
-import { layoutGlyphs, upperEdgePath } from "../utils/textGeometry";
+import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
 
@@ -24,6 +24,13 @@ export interface Props {
   wordArtStyle: WordArtStyle;
   curvedText: boolean;
   textInsetMm: number;
+  textPathMode: boolean;
+  textSpacingMm: number;
+  textPathPointCount: 3 | 4 | 5;
+  textShadowEnabled: boolean;
+  textShadowColor: string;
+  textShadowOffsetMm: number;
+  onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   disabled?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
@@ -31,7 +38,7 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; editableText?: EditableTextData; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
@@ -121,6 +128,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       let draft: FabricObject | null = null;
       let previews: FabricObject[] = [];
       let points: XY[] = [];
+      let textPoints: Point[] = [];
       let eraserPoints: XY[] = [];
       let gestureColor = "";
       let gestureSize = 1;
@@ -178,7 +186,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -204,6 +212,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         drawing = false;
         start = null;
         points = [];
+        textPoints = [];
         eraserPoints = [];
         setPendingPoints(0);
         c.requestRenderAll();
@@ -214,11 +223,126 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.add(object);
         return object;
       };
+      let selectedText: ColoredObject | null = null;
+      let handles: FabricObject[] = [];
+      let guide: FabricObject | null = null;
+      let hydrating: EditableTextSettings | null = null;
+      let lastTextProps: EditableTextSettings | null = null;
+      let draggingHandle = false;
+      let replacingText = false;
+      const readSettings = (): EditableTextSettings => {
+        const p = propsRef.current;
+        return {
+          textValue: p.textValue, textSizeMm: p.textSizeMm, textFont: p.textFont,
+          wordArtStyle: p.wordArtStyle, textSpacingMm: p.textSpacingMm,
+          textPathMode: p.textPathMode, textPathPointCount: p.textPathPointCount,
+          textShadowEnabled: p.textShadowEnabled, textShadowColor: p.textShadowColor,
+          textShadowOffsetMm: p.textShadowOffsetMm, color: p.color,
+        };
+      };
+      const textSettings = (data: EditableTextData): EditableTextSettings => {
+        const { points: _points, mmPerPixel: _mmPerPixel, ...settings } = data;
+        void _points; void _mmPerPixel;
+        return settings;
+      };
+      const sameTextSettings = (a: EditableTextSettings, b: EditableTextSettings) =>
+        (Object.keys(a) as (keyof EditableTextSettings)[]).every((key) => a[key] === b[key]);
+      const scenePoints = (object: ColoredObject): Point[] => {
+        const matrix = object.calcTransformMatrix();
+        return object.editableText!.points.map(([x, y]) => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), matrix);
+          return [point.x, point.y];
+        });
+      };
+      const createEditableText = (data: EditableTextData, scene: Point[]): ColoredObject => {
+        const fontSize = data.textSizeMm / data.mmPerPixel;
+        const bold = ["bold", "boldOutline", "boldItalic"].includes(data.wordArtStyle);
+        const italic = ["italic", "boldItalic"].includes(data.wordArtStyle);
+        const outlined = ["outline", "boldOutline"].includes(data.wordArtStyle);
+        const characters = textGraphemes(data.textValue);
+        const glyphs = characters.map((character) => new fabric.Text(character, {
+          fontSize, fontFamily: data.textFont, fontWeight: bold ? "bold" : "normal",
+          fontStyle: italic ? "italic" : "normal", fill: outlined ? null : data.color,
+          stroke: outlined ? data.color : null, strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
+          strokeLineJoin: "round", originX: "center", originY: "center",
+        }));
+        const path = data.textPathMode ? scene : [scene[0], scene[scene.length - 1]];
+        const placements = layoutSplineGlyphs(path, glyphs.map((glyph) => glyph.width), data.textSpacingMm / data.mmPerPixel);
+        const shadows: FabricObject[] = [];
+        glyphs.forEach((glyph, i) => {
+          const position = placements[i];
+          glyph.set({ left: position.x, top: position.y, angle: position.angle });
+          if (data.textShadowEnabled) {
+            const offset = data.textShadowOffsetMm / data.mmPerPixel;
+            shadows.push(new fabric.Text(characters[i], {
+              left: position.x + offset, top: position.y + offset, angle: position.angle,
+              fontSize, fontFamily: data.textFont, fontWeight: bold ? "bold" : "normal",
+              fontStyle: italic ? "italic" : "normal",
+              fill: outlined ? null : data.textShadowColor,
+              stroke: outlined ? data.textShadowColor : null,
+              strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
+              strokeLineJoin: "round", originX: "center", originY: "center",
+            }));
+          }
+        });
+        const group = new fabric.Group([...shadows, ...glyphs]) as ColoredObject;
+        const inverse = fabric.util.invertTransform(group.calcTransformMatrix());
+        group.editableText = { ...data, points: scene.map(([x, y]) => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), inverse);
+          return [point.x, point.y];
+        }) };
+        return group;
+      };
+      const removeTextControls = () => {
+        if (guide) c.remove(guide);
+        if (handles.length) c.remove(...handles);
+        guide = null;
+        handles = [];
+      };
+      const showTextControls = () => {
+        removeTextControls();
+        if (!selectedText?.editableText?.textPathMode || propsRef.current.tool !== "select" || locked) return;
+        const scene = scenePoints(selectedText);
+        guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
+          fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+          selectable: false, evented: false, excludeFromExport: true,
+        });
+        c.add(guide);
+        handles = scene.map(([x, y]) => new fabric.Circle({
+          left: x, top: y, radius: 7, originX: "center", originY: "center",
+          fill: "#FFFFFF", stroke: "#2563EB", strokeWidth: 2,
+          hasControls: false, hasBorders: false, excludeFromExport: true,
+          lockScalingX: true, lockScalingY: true, lockRotation: true,
+        }));
+        c.add(...handles);
+      };
+      const replaceText = (data: EditableTextData, scene: Point[], select: boolean) => {
+        if (!selectedText) return;
+        const index = c.getObjects().indexOf(selectedText);
+        const matrix = selectedText.calcTransformMatrix();
+        const inverse = fabric.util.invertTransform(matrix);
+        const local = scene.map(([x, y]): Point => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), inverse);
+          return [point.x, point.y];
+        });
+        const replacement = createEditableText(data, local);
+        fabric.util.applyTransformToObject(replacement, fabric.util.multiplyTransformMatrices(matrix, replacement.calcTransformMatrix()));
+        replacingText = true;
+        c.remove(selectedText);
+        selectedText = replacement;
+        c.insertAt(index, replacement);
+        if (select) c.setActiveObject(replacement);
+        replacingText = false;
+        replacement.setCoords();
+      };
       const configure = () => {
         const { tool, disabled } = propsRef.current;
         if (configuredTool !== tool) {
           cancel();
           c.discardActiveObject();
+          removeTextControls();
+          selectedText = null;
+          hydrating = null;
           configuredTool = tool;
         }
         const interactive = !locked && !disabled;
@@ -227,10 +351,47 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.skipTargetFind = !interactive || tool !== "select";
         c.defaultCursor = tool === "select" ? "default" : "crosshair";
         c.hoverCursor = tool === "select" ? "move" : "crosshair";
-        objects().forEach((object) => object.set({
-          selectable: interactive && tool === "select",
-          evented: interactive && tool === "select",
-        }));
+        objects().forEach((object) => {
+          object.set({
+            selectable: interactive && tool === "select",
+            evented: interactive && tool === "select",
+          });
+        });
+        if (selectedText?.editableText && interactive && tool === "select") {
+          const settings = readSettings();
+          if (hydrating) {
+            if (sameTextSettings(settings, hydrating)) {
+              hydrating = null;
+              lastTextProps = settings;
+            }
+          } else if (lastTextProps && !sameTextSettings(settings, lastTextProps)) {
+            const previous = lastTextProps;
+            lastTextProps = settings;
+            const updated = { ...selectedText.editableText };
+            for (const key of Object.keys(settings) as (keyof EditableTextSettings)[]) {
+              if (settings[key] !== previous[key]) Object.assign(updated, { [key]: settings[key] });
+            }
+            if (updated.textValue.length <= 200 && updated.textValue.length > 0 &&
+                Number.isFinite(updated.textSizeMm) && updated.textSizeMm >= 2 && updated.textSizeMm <= 20 &&
+                Number.isFinite(updated.textSpacingMm) && updated.textSpacingMm >= -2 && updated.textSpacingMm <= 10 &&
+                Number.isFinite(updated.textShadowOffsetMm) && updated.textShadowOffsetMm >= 0 && updated.textShadowOffsetMm <= 5 &&
+                normalizeHex(updated.color) && normalizeHex(updated.textShadowColor)) {
+              let scene = scenePoints(selectedText);
+              if (scene.length !== updated.textPathPointCount) {
+                const old = scene;
+                scene = Array.from({ length: updated.textPathPointCount }, (_, i) => {
+                  const position = i * (old.length - 1) / (updated.textPathPointCount - 1);
+                  const a = old[Math.floor(position)], b = old[Math.ceil(position)];
+                  const t = position % 1;
+                  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                });
+              }
+              replaceText(updated, scene, true);
+              showTextControls();
+              commit("Edit text settings");
+            }
+          }
+        }
         if (!c.freeDrawingBrush) c.freeDrawingBrush = new fabric.PencilBrush(c);
         c.freeDrawingBrush.color = selectedColor();
         c.freeDrawingBrush.width = width();
@@ -246,7 +407,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -278,7 +439,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             c.remove(...previous);
             c.add(...incoming);
             configure();
-            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor"]));
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"]));
             emit("Open project");
             history.splice(0, history.length, { json, action: "Open project" });
             historyIndex = 0;
@@ -478,9 +639,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           return;
         }
         if (tool === "text") {
-          const value = propsRef.current.textValue.trim();
-          if (!value) {
-            setError("Enter some text in the Text settings first.");
+          const value = propsRef.current.textValue;
+          if (!value.trim() || value.length > 200) {
+            setError("Enter text of up to 200 characters in the Text settings first.");
             return;
           }
           const settings = propsRef.current;
@@ -488,7 +649,13 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             setError("Text size must be between 2 and 20 mm.");
             return;
           }
-          if (settings.curvedText &&
+          if (!Number.isFinite(settings.textSpacingMm) || settings.textSpacingMm < -2 || settings.textSpacingMm > 10 ||
+              !Number.isFinite(settings.textShadowOffsetMm) || settings.textShadowOffsetMm < 0 || settings.textShadowOffsetMm > 5 ||
+              !normalizeHex(settings.textShadowColor) || ![3, 4, 5].includes(settings.textPathPointCount)) {
+            setError("Check the text spacing, shadow, and control point settings.");
+            return;
+          }
+          if (settings.curvedText && !settings.textPathMode &&
               (!Number.isFinite(settings.textInsetMm) || settings.textInsetMm < 0 || settings.textInsetMm > 20)) {
             setError("Text inset must be between 0 and 20 mm.");
             return;
@@ -497,18 +664,37 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             settings.params.shape === "roundedRect" ? settings.params.height : settings.params.diameter) / SIZE;
           const fontSize = settings.textSizeMm / mmPerPixel;
           const fill = selectedColor();
-          const bold = settings.wordArtStyle === "bold" || settings.wordArtStyle === "boldOutline";
+          const bold = settings.wordArtStyle === "bold" || settings.wordArtStyle === "boldOutline" || settings.wordArtStyle === "boldItalic";
+          const italic = settings.wordArtStyle === "italic" || settings.wordArtStyle === "boldItalic";
           const outlined = settings.wordArtStyle === "outline" || settings.wordArtStyle === "boldOutline";
           const textStyle = {
             fontWeight: bold ? "bold" as const : "normal" as const,
+            fontStyle: italic ? "italic" as const : "normal" as const,
             fill: outlined ? null : fill,
             stroke: outlined ? fill : null,
             strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
             strokeLineJoin: "round" as const,
           };
           let object: FabricObject;
-          if (settings.curvedText) {
-            const characters = Array.from(value.replace(/\s+/g, " "));
+          if (settings.textPathMode) {
+            textPoints.push([point.x, point.y]);
+            setPendingPoints(textPoints.length);
+            if (textPoints.length < settings.textPathPointCount) {
+              removePreviews();
+              if (textPoints.length > 1) preview(new fabric.Polyline(sampleTextSpline(textPoints).map(([x, y]) => ({ x, y })), {
+                fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+              }));
+              textPoints.forEach(([x, y]) => preview(new fabric.Circle({
+                left: x, top: y, radius: 5, originX: "center", originY: "center", fill: "#2563EB",
+              })));
+              c.requestRenderAll();
+              return;
+            }
+            const data = { ...readSettings(), points: textPoints, mmPerPixel };
+            object = createEditableText(data, textPoints);
+            cancel();
+          } else if (settings.curvedText) {
+            const characters = textGraphemes(value.replace(/\s+/g, " "));
             const glyphs = characters.map((character) => new fabric.Text(character, {
               fontSize, fontFamily: settings.textFont, ...textStyle,
               originX: "center", originY: "center",
@@ -518,6 +704,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
               glyphs.map((glyph) => glyph.width),
               [point.x, point.y],
               (settings.textInsetMm + settings.textSizeMm / 2) / mmPerPixel,
+              settings.textSpacingMm / mmPerPixel,
             );
             if (!layout) {
               setError("This text is too long to fit along the top edge. Try a smaller size or shorter text.");
@@ -528,21 +715,22 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
               top: layout[index].y,
               angle: layout[index].angle,
             }));
-            object = new fabric.Group(glyphs);
+            const shadows = settings.textShadowEnabled ? characters.map((character, index) => new fabric.Text(character, {
+              ...textStyle, fontSize, fontFamily: settings.textFont,
+              fill: outlined ? null : settings.textShadowColor,
+              stroke: outlined ? settings.textShadowColor : null,
+              left: layout[index].x + settings.textShadowOffsetMm / mmPerPixel,
+              top: layout[index].y + settings.textShadowOffsetMm / mmPerPixel,
+              angle: layout[index].angle, originX: "center", originY: "center",
+            })) : [];
+            object = new fabric.Group([...shadows, ...glyphs]);
           } else {
-            object = new fabric.Textbox(value, {
-              left: point.x,
-              top: point.y,
-              width: Math.max(1, Math.min(420, WORKSPACE_SIZE - (point.x + WORKSPACE_MARGIN))),
-              fontSize,
-              fontFamily: settings.textFont,
-              ...textStyle,
-              splitByGrapheme: true,
-            });
+            const scene = straightTextPoints([point.x, point.y], settings.textPathPointCount);
+            object = createEditableText({ ...readSettings(), points: scene, mmPerPixel }, scene);
           }
           c.add(object);
           configure();
-          commit(settings.curvedText ? "Place curved text" : "Place text");
+          commit(settings.textPathMode || settings.curvedText ? "Place curved text" : "Place text");
           return;
         }
         if (tool === "stamp") {
@@ -668,7 +856,70 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         configure();
         commit("Draw pencil stroke");
       };
-      const modified = () => commit("Transform selection");
+      const modified = ({ target }: { target: FabricObject }) => {
+        if (!handles.includes(target)) commit("Transform selection");
+      };
+      const selectionChanged = () => {
+        if (replacingText) return;
+        const active = c.getActiveObject() as ColoredObject | undefined;
+        if (active && handles.includes(active)) {
+          draggingHandle = true;
+          return;
+        }
+        draggingHandle = false;
+        if (active?.editableText) {
+          if (selectedText === active) return;
+          selectedText = active;
+          hydrating = textSettings(active.editableText);
+          lastTextProps = null;
+          showTextControls();
+          propsRef.current.onTextSelectionChange?.(hydrating);
+          if (!propsRef.current.onTextSelectionChange || sameTextSettings(readSettings(), hydrating)) {
+            hydrating = null;
+            lastTextProps = readSettings();
+          }
+        } else {
+          const hadText = !!selectedText;
+          selectedText = null;
+          hydrating = null;
+          lastTextProps = null;
+          removeTextControls();
+          if (hadText) propsRef.current.onTextSelectionChange?.(null);
+        }
+      };
+      const moving = ({ target }: { target: FabricObject }) => {
+        if (!selectedText?.editableText) return;
+        const index = handles.indexOf(target);
+        if (index >= 0) {
+          const scene = scenePoints(selectedText);
+          scene[index] = [target.left, target.top];
+          replaceText(selectedText.editableText, scene, false);
+          if (guide) c.remove(guide);
+          guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
+            fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+            selectable: false, evented: false, excludeFromExport: true,
+          });
+          c.add(guide);
+        } else if (target === selectedText) {
+          const scene = scenePoints(selectedText);
+          handles.forEach((handle, i) => { handle.set({ left: scene[i][0], top: scene[i][1] }); handle.setCoords(); });
+          if (guide) c.remove(guide);
+          guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
+            fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+            selectable: false, evented: false, excludeFromExport: true,
+          });
+          c.add(guide);
+        }
+      };
+      const handleUp = () => {
+        if (!draggingHandle || !selectedText) return;
+        draggingHandle = false;
+        replacingText = true;
+        c.setActiveObject(selectedText);
+        replacingText = false;
+        showTextControls();
+        commit("Move text control point");
+      };
       const textChanged = () => commit("Edit text");
       const contextMenu = (event: Event) => event.preventDefault();
       const keyDown = (event: KeyboardEvent) => {
@@ -697,6 +948,13 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       c.on("mouse:up", up);
       c.on("path:created", pathCreated);
       c.on("object:modified", modified);
+      c.on("object:moving", moving);
+      c.on("object:scaling", moving);
+      c.on("object:rotating", moving);
+      c.on("selection:created", selectionChanged);
+      c.on("selection:updated", selectionChanged);
+      c.on("selection:cleared", selectionChanged);
+      c.on("mouse:up", handleUp);
       c.on("text:changed", textChanged);
       c.upperCanvasEl.addEventListener("contextmenu", contextMenu);
       window.addEventListener("keydown", keyDown);
@@ -718,6 +976,13 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.off("mouse:up", up);
         c.off("path:created", pathCreated);
         c.off("object:modified", modified);
+        c.off("object:moving", moving);
+        c.off("object:scaling", moving);
+        c.off("object:rotating", moving);
+        c.off("selection:created", selectionChanged);
+        c.off("selection:updated", selectionChanged);
+        c.off("selection:cleared", selectionChanged);
+        c.off("mouse:up", handleUp);
         c.off("text:changed", textChanged);
       };
     }).catch(() => {

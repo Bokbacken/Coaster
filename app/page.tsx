@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import MenuBar from "./components/MenuBar";
 import ToolBar from "./components/ToolBar";
-import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool, type WordArtStyle } from "./utils/types";
+import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
@@ -29,6 +29,13 @@ export default function Home() {
   const [wordArtStyle, setWordArtStyle] = useState<WordArtStyle>("classic");
   const [curvedText, setCurvedText] = useState(false);
   const [textInsetMm, setTextInsetMm] = useState(4);
+  const [textPathMode, setTextPathMode] = useState(false);
+  const [textPathPointCount, setTextPathPointCount] = useState<3 | 4 | 5>(3);
+  const [textSpacingMm, setTextSpacingMm] = useState(0);
+  const [textShadowEnabled, setTextShadowEnabled] = useState(false);
+  const [textShadowColor, setTextShadowColor] = useState("#202020");
+  const [textShadowOffsetMm, setTextShadowOffsetMm] = useState(1);
+  const [textSelected, setTextSelected] = useState(false);
   const [snapshot, setSnapshot] = useState<DesignSnapshot | null>(null);
   const [history, setHistory] = useState([false, false]);
   const [busy, setBusy] = useState(false);
@@ -43,6 +50,25 @@ export default function Home() {
   const outerMarginMm = Number.isFinite(maxDimension)
     ? (WORKSPACE_MARGIN * maxDimension / DESIGN_SIZE).toFixed(1) : "—";
   const updateFilamentPalette = useCallback((palette: { name: string; hex: string; loaded?: boolean }[]) => setFilamentPalette(palette), []);
+  const handleTextSelectionChange = useCallback((settings: TextSelectionSettings | null) => {
+    setTextSelected(settings !== null);
+    if (!settings) {
+      setWordArtStyle((style) => style === "outline" || style === "boldOutline" ? "classic" : style);
+      return;
+    }
+    setTextValue(settings.textValue);
+    setTextSizeMm(settings.textSizeMm);
+    setTextFont(settings.textFont);
+    setWordArtStyle(settings.wordArtStyle);
+    setTextSpacingMm(settings.textSpacingMm);
+    setTextPathMode(settings.textPathMode);
+    setTextPathPointCount(settings.textPathPointCount);
+    setTextShadowEnabled(settings.textShadowEnabled);
+    setTextShadowColor(settings.textShadowColor);
+    setTextShadowOffsetMm(settings.textShadowOffsetMm);
+    setColor(settings.color);
+    setCurvedText(false);
+  }, []);
 
   return (
     <div className="app-shell">
@@ -91,13 +117,31 @@ export default function Home() {
         <select id="text-font" value={textFont} onChange={(event) => setTextFont(event.target.value as FontChoice)}><option>Arial</option><option>Georgia</option><option>monospace</option></select>
         <label htmlFor="wordart-style">Text style</label>
         <select id="wordart-style" value={wordArtStyle} onChange={(event) => setWordArtStyle(event.target.value as WordArtStyle)} aria-label="WordArt style">
-          <option value="classic">Classic</option><option value="bold">Bold</option><option value="outline">Outline</option><option value="boldOutline">Bold outline</option>
+          <option value="classic">Classic</option><option value="bold">Bold</option><option value="italic">Italic</option><option value="boldItalic">Bold italic</option>
+          {wordArtStyle === "outline" && <option value="outline">Outline (legacy)</option>}
+          {wordArtStyle === "boldOutline" && <option value="boldOutline">Bold outline (legacy)</option>}
         </select>
         <label htmlFor="text-size">Size</label>
         <input id="text-size" type="number" min={2} max={20} step={0.5} value={textSizeMm} onChange={(event) => setTextSizeMm(Number(event.target.value))} /><span>mm</span>
-        <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => setCurvedText(event.target.checked)} /><span>Follow coaster top edge</span></label>
+        <label htmlFor="text-spacing">Letter spacing</label>
+        <input id="text-spacing" type="number" min={-2} max={10} step={0.1} value={textSpacingMm} onChange={(event) => setTextSpacingMm(Number(event.target.value))} /><span>mm</span>
+        <label className="text-toggle"><input type="checkbox" checked={textShadowEnabled} onChange={(event) => setTextShadowEnabled(event.target.checked)} /><span>Offset shadow</span></label>
+        {textShadowEnabled && <>
+          <label htmlFor="text-shadow-color">Shadow color</label>
+          <select id="text-shadow-color" value={filamentPalette.find((item) => item.hex.toUpperCase() === textShadowColor.toUpperCase())?.hex ?? ""} onChange={(event) => setTextShadowColor(event.target.value)}>
+            <option value="" disabled>Custom color</option>
+            {filamentPalette.map(({ name, hex, loaded }) => <option key={hex} value={hex}>{name}{loaded ? " (loaded in AMS)" : ""}</option>)}
+          </select>
+          <input type="color" aria-label="Custom shadow color" value={textShadowColor} onChange={(event) => setTextShadowColor(event.target.value)} />
+          <label htmlFor="text-shadow-offset">Shadow offset</label>
+          <input id="text-shadow-offset" type="number" min={0.1} max={5} step={0.1} value={textShadowOffsetMm} onChange={(event) => setTextShadowOffsetMm(Number(event.target.value))} /><span>mm</span>
+        </>}
+        <label className="text-toggle"><input type="checkbox" checked={textPathMode} onChange={(event) => { setTextPathMode(event.target.checked); if (event.target.checked) setCurvedText(false); }} /><span>Curve with control points</span></label>
+        {textPathMode && <><label htmlFor="text-path-points">Control points</label><select id="text-path-points" value={textPathPointCount} onChange={(event) => setTextPathPointCount(Number(event.target.value) as 3 | 4 | 5)}><option value={3}>3</option><option value={4}>4</option><option value={5}>5</option></select></>}
+        <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => { setCurvedText(event.target.checked); if (event.target.checked) setTextPathMode(false); }} /><span>Follow coaster top edge</span></label>
         {curvedText && <><label htmlFor="text-inset">Gap from edge</label><input id="text-inset" type="number" min={0} max={20} step={0.5} value={textInsetMm} onChange={(event) => setTextInsetMm(Number(event.target.value))} /><span>mm</span></>}
-        <span className="text-help">{curvedText ? "Gap is measured from the outside of the letters." : "Click the canvas to place text."}</span>
+        <span className="text-help">{textSelected ? "Editing selected text. Scaling also scales its size, spacing and shadow offset; values shown are before scaling." : textPathMode ? `Click ${textPathPointCount} points on the canvas to shape the text.` : curvedText ? "Gap is measured from the outside of the letters." : "Click the canvas to place text."}</span>
+        <span className="text-warning">Fine or disconnected details may not print reliably. Slice and inspect the layer preview before printing.</span>
       </fieldset>
 
       <main className="workspace">
@@ -142,7 +186,7 @@ export default function Home() {
             </div>
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
-            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
+            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={handleTextSelectionChange} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>

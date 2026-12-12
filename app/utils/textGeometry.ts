@@ -1,9 +1,87 @@
 export type Point = [number, number];
 
+export interface EditableTextSettings {
+  textValue: string;
+  textSizeMm: number;
+  textFont: "Arial" | "Georgia" | "monospace";
+  wordArtStyle: "classic" | "bold" | "outline" | "boldOutline" | "italic" | "boldItalic";
+  textSpacingMm: number;
+  textPathMode: boolean;
+  textPathPointCount: 3 | 4 | 5;
+  textShadowEnabled: boolean;
+  textShadowColor: string;
+  textShadowOffsetMm: number;
+  color: string;
+}
+
+export interface EditableTextData extends EditableTextSettings {
+  points: Point[];
+  mmPerPixel: number;
+}
+
+export function textGraphemes(text: string): string[] {
+  return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), (segment) => segment.segment);
+}
+
+/** A straight baseline centered on the placement click. */
+export function straightTextPoints(anchor: Point, count: 3 | 4 | 5): Point[] {
+  return Array.from({ length: count }, (_, i) =>
+    [anchor[0] - 60 + i * 120 / (count - 1), anchor[1]]);
+}
+
 export interface Placement {
   x: number;
   y: number;
   angle: number;
+}
+
+/** Sample a Catmull–Rom spline through the supplied control points. */
+export function sampleTextSpline(points: Point[], subdivisions = 24): Point[] {
+  if (points.length < 2) throw new Error("A text path needs at least two points.");
+  const result: Point[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    for (let j = 0; j < subdivisions; j++) {
+      const t = j / subdivisions;
+      const t2 = t * t, t3 = t2 * t;
+      result.push([0, 1].map((axis) => 0.5 * (
+        2 * p1[axis] + (-p0[axis] + p2[axis]) * t +
+        (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t2 +
+        (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t3
+      )) as Point);
+    }
+  }
+  result.push(points[points.length - 1]);
+  return result;
+}
+
+/** Center text on a spline, extending its end tangents when the text exceeds its length. */
+export function layoutSplineGlyphs(points: Point[], widths: number[], gap: number): Placement[] {
+  if (!widths.length) return [];
+  const path = sampleTextSpline(points);
+  const distances = lengths(path);
+  const total = widths.reduce((sum, width) => sum + width, 0) + gap * (widths.length - 1);
+  let cursor = (distances[distances.length - 1] - total) / 2;
+  return widths.map((width) => {
+    const distance = cursor + width / 2;
+    cursor += width + gap;
+    const end = distances[distances.length - 1];
+    if (distance >= 0 && distance <= end) return sample(path, distances, distance);
+    const index = distance < 0 ? 0 : path.length - 2;
+    const dx = path[index + 1][0] - path[index][0];
+    const dy = path[index + 1][1] - path[index][1];
+    const length = Math.hypot(dx, dy);
+    const base = distance < 0 ? path[0] : path[path.length - 1];
+    const extra = distance < 0 ? distance : distance - end;
+    return {
+      x: base[0] + (length ? dx / length : 1) * extra,
+      y: base[1] + (length ? dy / length : 0) * extra,
+      angle: Math.atan2(dy, dx) * 180 / Math.PI,
+    };
+  });
 }
 
 /** Returns the coaster outline's upper path from left to right. */

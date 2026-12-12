@@ -62,7 +62,7 @@ const objectKeys = new Set([
   "type", "version", ...numeric, ...boolean, ...Object.keys(enums),
   "fill", "stroke", "backgroundColor", "textBackgroundColor", "strokeDashArray",
   "shadow", "fontWeight", "text", "styles", "path", "objects", "src", "crossOrigin",
-  "filters", "resizeFilter", "coasterPalette", "layoutManager",
+  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText",
 ]);
 
 function validatePng(value: unknown) {
@@ -117,6 +117,30 @@ export function validateProjectCanvas(canvas: unknown): unknown {
     if (value.coasterPalette !== undefined &&
         (!Array.isArray(value.coasterPalette) || value.coasterPalette.length > 500 ||
          value.coasterPalette.some((color: unknown) => typeof color !== "string" || !hex.test(color)))) fail();
+    if (value.editableText !== undefined) {
+      const data = value.editableText;
+      if (value.type !== "Group" || !record(data)) fail();
+      const fields = ["textValue", "textSizeMm", "textFont", "wordArtStyle", "textSpacingMm",
+        "textPathMode", "textPathPointCount", "textShadowEnabled", "textShadowColor",
+        "textShadowOffsetMm", "color", "points", "mmPerPixel"];
+      keys(data, new Set(fields));
+      if (Object.keys(data).length !== fields.length ||
+          typeof data.textValue !== "string" || data.textValue.length > 200 ||
+          !["Arial", "Georgia", "monospace"].includes(data.textFont as string) ||
+          !["classic", "bold", "outline", "boldOutline", "italic", "boldItalic"].includes(data.wordArtStyle as string) ||
+          typeof data.textPathMode !== "boolean" || typeof data.textShadowEnabled !== "boolean" ||
+          ![3, 4, 5].includes(data.textPathPointCount as number) ||
+          typeof data.color !== "string" || !hex.test(data.color) ||
+          typeof data.textShadowColor !== "string" || !hex.test(data.textShadowColor) ||
+          typeof data.textSizeMm !== "number" || data.textSizeMm < 2 || data.textSizeMm > 20 ||
+          typeof data.textSpacingMm !== "number" || data.textSpacingMm < -2 || data.textSpacingMm > 10 ||
+          typeof data.textShadowOffsetMm !== "number" || data.textShadowOffsetMm < 0 || data.textShadowOffsetMm > 5 ||
+          typeof data.mmPerPixel !== "number" || data.mmPerPixel < 0.001 || data.mmPerPixel > 100 ||
+          [data.textSizeMm, data.textSpacingMm, data.textShadowOffsetMm, data.mmPerPixel].some((n) => !Number.isFinite(n)) ||
+          !Array.isArray(data.points) || data.points.length !== data.textPathPointCount ||
+          data.points.some((point: unknown) => !Array.isArray(point) || point.length !== 2 ||
+            point.some((n: unknown) => typeof n !== "number" || !Number.isFinite(n) || Math.abs(n) > 100000))) fail();
+    }
     if (value.fontWeight !== undefined && value.fontWeight !== "normal" &&
         value.fontWeight !== "bold" && (typeof value.fontWeight !== "number" ||
           !Number.isFinite(value.fontWeight) || value.fontWeight < 100 || value.fontWeight > 900)) fail();

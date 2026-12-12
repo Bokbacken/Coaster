@@ -35,7 +35,21 @@ export type Stamp =
   | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
   | "dogPaw" | "catPaw" | "chickenPaw" | "moosePaw";
 export type FontChoice = "Arial" | "Georgia" | "monospace";
-export type WordArtStyle = "classic" | "bold" | "outline" | "boldOutline";
+export type WordArtStyle = "classic" | "bold" | "italic" | "boldItalic" | "outline" | "boldOutline";
+
+export interface TextSelectionSettings {
+  textValue: string;
+  textSizeMm: number;
+  textFont: FontChoice;
+  wordArtStyle: WordArtStyle;
+  textSpacingMm: number;
+  textPathMode: boolean;
+  textPathPointCount: 3 | 4 | 5;
+  textShadowEnabled: boolean;
+  textShadowColor: string;
+  textShadowOffsetMm: number;
+  color: string;
+}
 
 /** Transparent 800 × 800 workspace capture; the original 600 × 600 design stays centered. */
 export interface DesignSnapshot {

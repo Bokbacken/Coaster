@@ -1,12 +1,47 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { insetPath, layoutGlyphs, upperEdgePath } from "../app/utils/textGeometry.ts";
+import { insetPath, layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath } from "../app/utils/textGeometry.ts";
 
 test("finds the upper edge across outlines with different winding and shape", () => {
   assert.deepEqual(upperEdgePath([[0, 0], [10, 0], [10, 10], [0, 10]]), [[0, 0], [10, 0]]);
   assert.deepEqual(upperEdgePath([[0, 10], [10, 10], [10, 0], [0, 0]]), [[0, 0], [10, 0]]);
   const triangle = upperEdgePath([[5, 0], [10, 10], [0, 10]]);
   assert.deepEqual(triangle, [[0, 10], [5, 0], [10, 10]]);
+});
+
+test("spline follows control points and lays out text beyond short endpoints without dropping glyphs", () => {
+  const points: [number, number][] = [[0, 0], [5, -5], [10, 0]];
+  const path = sampleTextSpline(points);
+  assert.deepEqual(path[0], points[0]);
+  assert.deepEqual(path[24], points[1]);
+  assert.deepEqual(path.at(-1), points[2]);
+  const positions = layoutSplineGlyphs(points, [20, 20, 20], 2);
+  assert.equal(positions.length, 3);
+  assert(positions[0].x < 0);
+  assert(positions[2].x > 10);
+  const moved = layoutSplineGlyphs([[0, 0], [5, 5], [10, 0]], [2, 2, 2], 0);
+  assert(moved[1].y > layoutSplineGlyphs(points, [2, 2, 2], 0)[1].y);
+});
+
+test("spline spacing changes glyph positions", () => {
+  const path: [number, number][] = [[0, 0], [50, 0], [100, 0]];
+  const normal = layoutSplineGlyphs(path, [10, 10, 10], 0);
+  const spaced = layoutSplineGlyphs(path, [10, 10, 10], 5);
+  assert.equal(spaced[1].x, normal[1].x);
+  assert.equal(spaced[0].x, normal[0].x - 5);
+  assert.equal(spaced[2].x, normal[2].x + 5);
+});
+
+test("straight text is centered at the placement point for every point count", () => {
+  for (const count of [3, 4, 5] as const) {
+    const points = straightTextPoints([250, 300], count);
+    const positions = layoutSplineGlyphs([points[0], points.at(-1)!], [10, 10, 10], 5);
+    assert.deepEqual(positions[1], { x: 250, y: 300, angle: 0 });
+  }
+});
+
+test("keeps composed letters and emoji sequences together as glyphs", () => {
+  assert.deepEqual(textGraphemes("e\u0301👨‍👩‍👧‍👦🇺🇸"), ["e\u0301", "👨‍👩‍👧‍👦", "🇺🇸"]);
 });
 
 test("insets the upper edge toward the coaster interior", () => {

@@ -233,6 +233,7 @@ kbd { font-family: inherit; font-size: 10px; border: 1px solid #dde1d6; border-r
 .toolbar-text-controls button { min-height: 36px; padding: 7px 10px; border: 1px solid #d5deca; border-radius: 6px; background: #f3f7ed; color: #426033; }
 .toolbar-text-controls .text-toggle { margin: 0; white-space: nowrap; }
 .toolbar-text-controls .text-help { margin: 0; }
+.toolbar-text-controls .text-warning { flex-basis: 100%; color: #82521c; line-height: 1.4; }
 @media (min-width: 1450px) { .workspace { grid-template-columns: 230px minmax(0, 1fr); } }
 @media (max-width: 1100px) { .workspace { grid-template-columns: 180px minmax(0, 1fr); } }
 @media (max-width: 850px) { .workspace { grid-template-columns: 165px minmax(0, 1fr); } }
