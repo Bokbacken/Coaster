@@ -4,31 +4,36 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
   amsSlots,
+  DEFAULT_AMS_COUNT,
   FILAMENT_INVENTORY_KEY,
   filamentMaterials,
   filamentPalette,
+  isEnabledAmsSlot,
   parseFilamentClipboard,
-  parseFilamentInventory,
+  parseFilamentRegister,
   serializeFilamentInventory,
   type AmsSlot,
   type FilamentInventoryItem,
   type FilamentMaterial,
 } from "../utils/filamentInventory";
 
-type Props = { disabled: boolean; onPaletteChange: (palette: { name: string; hex: string }[]) => void };
+type Props = {
+  disabled: boolean;
+  onPaletteChange: (palette: { name: string; hex: string; loaded?: boolean }[]) => void;
+  onAmsCountChange?: (count: number) => void;
+};
 type Draft = Omit<FilamentInventoryItem, "id">;
 const emptyDraft: Draft = { material: "PLA", name: "", hex: "#E8E8E8", productCode: "", quantity: 1, amsSlot: "" };
-const primaryAmsSlots = amsSlots.slice(0, 12);
 
 function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `filament-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export default function FilamentManager({ disabled, onPaletteChange }: Props) {
+export default function FilamentManager({ disabled, onPaletteChange, onAmsCountChange }: Props) {
   const [items, setItems] = useState<FilamentInventoryItem[]>([]);
+  const [amsCount, setAmsCount] = useState(DEFAULT_AMS_COUNT);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [includeExtraAmsSlots, setIncludeExtraAmsSlots] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -39,7 +44,11 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
     const timer = window.setTimeout(() => {
       try {
         const saved = window.localStorage.getItem(FILAMENT_INVENTORY_KEY);
-        if (saved) setItems(parseFilamentInventory(saved));
+        if (saved) {
+          const register = parseFilamentRegister(saved);
+          setItems(register.items);
+          setAmsCount(register.amsCount);
+        }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Could not read the saved filament register.");
       } finally {
@@ -50,14 +59,20 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
   }, []);
 
   useEffect(() => {
-    if (ready) onPaletteChange(filamentPalette(items));
-  }, [items, onPaletteChange, ready]);
+    if (ready) onPaletteChange(filamentPalette(items, amsCount));
+  }, [items, amsCount, onPaletteChange, ready]);
 
-  function commit(next: FilamentInventoryItem[], success: string): boolean {
+  useEffect(() => {
+    if (ready) onAmsCountChange?.(amsCount);
+  }, [amsCount, onAmsCountChange, ready]);
+
+  function commit(next: FilamentInventoryItem[], success: string, nextAmsCount = amsCount): boolean {
     try {
-      const text = serializeFilamentInventory(next);
+      const text = serializeFilamentInventory(next, nextAmsCount);
       window.localStorage.setItem(FILAMENT_INVENTORY_KEY, text);
-      setItems(parseFilamentInventory(text));
+      const register = parseFilamentRegister(text);
+      setItems(register.items);
+      setAmsCount(register.amsCount);
       setError("");
       setMessage(success);
       return true;
@@ -111,7 +126,8 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
       return;
     }
     try {
-      const imported = parseFilamentInventory(await file.text());
+      const register = parseFilamentRegister(await file.text());
+      const imported = register.items;
       const replace = window.confirm("Replace the current filament register with this backup? Choose Cancel to merge its entries.");
       const next = replace ? imported : [...items];
       if (!replace) {
@@ -129,7 +145,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
         }
         if (next.length > 500) throw new Error("The merged register would exceed 500 entries.");
       }
-      commit(next, replace ? "Filament backup restored." : "Filament backup merged.");
+      commit(next, replace ? "Filament backup restored." : "Filament backup merged.", replace ? register.amsCount : amsCount);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not import this filament register.");
     }
@@ -168,7 +184,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
 
   function exportFile() {
     try {
-      const blob = new Blob([serializeFilamentInventory(items)], { type: "application/json" });
+      const blob = new Blob([serializeFilamentInventory(items, amsCount)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -188,7 +204,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
       const response = await fetch("/api/library/filaments", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: serializeFilamentInventory(items),
+        body: serializeFilamentInventory(items, amsCount),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Could not save the shared filament register.");
@@ -207,9 +223,9 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
       const response = await fetch("/api/library/filaments", { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Could not load the shared filament register.");
-      const sharedItems = parseFilamentInventory(JSON.stringify(result));
-      if (!window.confirm(`Replace this device's register with the shared register (${sharedItems.length} entries)?`)) return;
-      commit(sharedItems, "Shared filament register loaded on this device.");
+      const shared = parseFilamentRegister(JSON.stringify(result));
+      if (!window.confirm(`Replace this device's register with the shared register (${shared.items.length} entries)?`)) return;
+      commit(shared.items, "Shared filament register loaded on this device.", shared.amsCount);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load the shared filament register.");
     } finally {
@@ -221,8 +237,18 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
     <section className="filament-manager" aria-labelledby="filament-manager-title">
       <h3 id="filament-manager-title">Filament register</h3>
       <p>Stored in this browser on this device. Use the shared register to sync it with other devices on the Pi-hosted app. Mark loaded AMS slots to put those colors first in both palettes. This does not assign filaments to a print; map them separately in Bambu Studio.</p>
-      <p className="filament-slot-note">Slots are ordered A1–A4, B1–B4, C1–C4. Enable D1–D4 when you add another AMS.</p>
-      <label className="filament-extra-slots"><input type="checkbox" checked={includeExtraAmsSlots} disabled={disabled} onChange={(event) => setIncludeExtraAmsSlots(event.target.checked)} /> Enable extra AMS slots D1–D4</label>
+      <p className="filament-slot-note">Enable up to four AMS units in order. Disabling a unit preserves its slot assignments but excludes them from loaded colors. With no AMS, one external filament is available.</p>
+      <fieldset disabled={disabled || !ready}>
+        <legend>Enabled AMS units</legend>
+        {["A", "B", "C", "D"].map((unit, index) => (
+          <label key={unit} className="filament-extra-slots">
+            <input type="checkbox" checked={index < amsCount} onChange={(event) => {
+              const nextCount = event.target.checked ? index + 1 : index;
+              commit(items, "AMS configuration saved.", nextCount);
+            }} /> AMS {unit} ({unit}1–{unit}4)
+          </label>
+        ))}
+      </fieldset>
       <div className="filament-shared-sync">
         <button type="button" disabled={!ready || disabled || syncing} onClick={() => void saveSharedRegister()}>Replace shared register</button>
         <button type="button" disabled={!ready || disabled || syncing} onClick={() => void loadSharedRegister()}>Load shared register here</button>
@@ -265,7 +291,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
         <label>Loaded AMS slot
           <select value={draft.amsSlot} disabled={disabled} onChange={(event) => setDraft({ ...draft, amsSlot: event.target.value as AmsSlot | "" })}>
             <option value="">Not loaded</option>
-            {(includeExtraAmsSlots || draft.amsSlot.startsWith("D") ? amsSlots : primaryAmsSlots).map((slot) => <option key={slot} value={slot}>{slot}</option>)}
+            {amsSlots.map((slot) => <option key={slot} value={slot} disabled={!isEnabledAmsSlot(slot, amsCount)}>{slot}{!isEnabledAmsSlot(slot, amsCount) ? " (disabled)" : ""}</option>)}
           </select>
         </label>
         <div className="filament-form-actions">
@@ -288,7 +314,7 @@ export default function FilamentManager({ disabled, onPaletteChange }: Props) {
             }} /></label>
             <label>AMS<select aria-label={`${item.name} loaded AMS slot`} value={item.amsSlot} disabled={disabled} onChange={(event) => updateItem(item.id, { amsSlot: event.target.value as AmsSlot | "" })}>
               <option value="">—</option>
-              {(includeExtraAmsSlots || item.amsSlot.startsWith("D") ? amsSlots : primaryAmsSlots).map((slot) => <option key={slot}>{slot}</option>)}
+              {amsSlots.map((slot) => <option key={slot} value={slot} disabled={!isEnabledAmsSlot(slot, amsCount)}>{slot}{!isEnabledAmsSlot(slot, amsCount) ? " (disabled)" : ""}</option>)}
             </select></label>
             <button type="button" disabled={disabled} onClick={() => edit(item)}>Edit</button>
             <button type="button" disabled={disabled} aria-label={`Remove ${item.name}`} onClick={() => commit(items.filter((entry) => entry.id !== item.id), "Filament removed.")}>Remove</button>

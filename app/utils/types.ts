@@ -33,8 +33,7 @@ export const defaults: CoasterParams = {
 export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
 export type Stamp =
   | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
-  | "dogPaw" | "catPaw" | "rabbitPaw" | "moosePaw"
-  | "fish" | "bird";
+  | "dogPaw" | "catPaw" | "rabbitPaw" | "moosePaw";
 export type FontChoice = "Arial" | "Georgia" | "monospace";
 
 /** Transparent 800 × 800 workspace capture; the original 600 × 600 design stays centered. */

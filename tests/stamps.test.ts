@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Group, Path } from "fabric";
-import { createStampObject, clipartIds, minimumStampSize, stampGraphics, stampIds } from "../app/utils/stamps.ts";
-import type { Stamp } from "../app/utils/types.ts";
+import { createStampObject, minimumStampSize, stampGraphics, stampIds } from "../app/utils/stamps.ts";
 import { validateProjectCanvas } from "../app/utils/project.ts";
 
 const fabric = { Group, Path };
@@ -16,29 +15,31 @@ test("animal tracks are individually designed and do not share a generic silhoue
   ]);
 });
 
-test("available clipart is limited to fish and bird, with printable grouped color layers", () => {
-  assert.deepEqual(clipartIds, ["fish", "bird"]);
-  assert.equal(minimumStampSize("fish", 40), 200);
-  assert.equal(minimumStampSize("fish", 100), 100);
-  for (const id of clipartIds) {
-    const graphic = stampGraphics[id];
-    assert.equal(graphic.category, "clipart");
-    assert.ok(graphic.layers.length >= 3, `${id} should have several color layers`);
-    assert.ok(new Set(graphic.layers.map((layer) => layer.color)).size >= 3, `${id} should use multiple filament colors`);
-    const object = createStampObject(fabric, id, "#123456", 20, 40) as InstanceType<typeof Group>;
-    assert.ok(Math.max(object.getScaledWidth(), object.getScaledHeight()) >= 199.9, `${id} should stay large enough for small details to print`);
-    assert.ok(object.getObjects().every((layer) => layer instanceof Path));
-  }
+test("stamps use the standard printable minimum size", () => {
+  assert.equal(minimumStampSize("heart", 40), 80);
+  assert.equal(minimumStampSize("heart", 100), 32);
+  assert.equal(minimumStampSize("heart", 0), 32);
 });
 
-test("stamp and clipart groups survive project validation with their separate color layers", () => {
-  const objects = [...stampIds, ...clipartIds].map((id) =>
-    createStampObject(fabric, id as Stamp, "#123456", 100).toObject(),
+test("stamp groups remain ordinary Fabric shapes in project JSON", () => {
+  const objects = stampIds.map((id) =>
+    createStampObject(fabric, id, "#123456", 100).toObject(),
   );
   const canvas = validateProjectCanvas({ version: "7.4.0", objects }) as { objects: unknown[] };
-  assert.equal(canvas.objects.length, stampIds.length + clipartIds.length);
-  const clipart = canvas.objects.slice(stampIds.length) as { objects: { fill: string }[] }[];
-  for (const animal of clipart) {
-    assert.ok(new Set(animal.objects.map((layer) => layer.fill)).size >= 3);
-  }
+  assert.equal(canvas.objects.length, stampIds.length);
+  assert.ok(canvas.objects.every((object) => (object as { type: string }).type === "Group"));
+  const group = canvas.objects[0] as { objects: { type: string; fill: string }[] };
+  assert.ok(group.objects.length > 0);
+  assert.ok(group.objects.every((shape) => shape.type === "Path" && shape.fill === "#123456"));
+
+  const savedGroup = structuredClone(group);
+  savedGroup.objects = [structuredClone(group.objects[0]), structuredClone(group.objects[0])];
+  savedGroup.objects[0].fill = "#ABCDEF";
+  savedGroup.objects[1].fill = "#FEDCBA";
+  const existingProjectCanvas = validateProjectCanvas({ objects: [savedGroup] }) as {
+    objects: { objects: { fill: string }[] }[];
+  };
+  assert.deepEqual(existingProjectCanvas.objects[0].objects.slice(0, 2).map((shape) => shape.fill), [
+    "#ABCDEF", "#FEDCBA",
+  ]);
 });

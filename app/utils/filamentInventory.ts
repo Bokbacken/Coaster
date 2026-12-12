@@ -18,13 +18,20 @@ export interface FilamentInventoryItem {
 export type ParsedFilamentEntry = Omit<FilamentInventoryItem, "id">;
 
 export const FILAMENT_INVENTORY_KEY = "coaster-filament-inventory-v1";
+export const DEFAULT_AMS_COUNT = 3;
+export const MAX_AMS_COUNT = 4;
+export interface FilamentRegister {
+  version: 1;
+  items: FilamentInventoryItem[];
+  amsCount: number;
+}
 const MAX_ITEMS = 500;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function parseFilamentInventory(text: string): FilamentInventoryItem[] {
+export function parseFilamentRegister(text: string): FilamentRegister {
   if (typeof text !== "string" || text.length > 1_000_000) throw new Error("Filament file is too large or invalid.");
   let value: unknown;
   try {
@@ -33,12 +40,14 @@ export function parseFilamentInventory(text: string): FilamentInventoryItem[] {
     throw new Error("This is not a valid filament register file.");
   }
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.items) || value.items.length > MAX_ITEMS ||
-      Object.keys(value).some((key) => !["version", "items"].includes(key))) {
+      Object.keys(value).some((key) => !["version", "items", "amsCount"].includes(key)) ||
+      (value.amsCount !== undefined && (typeof value.amsCount !== "number" ||
+        !Number.isInteger(value.amsCount) || value.amsCount < 0 || value.amsCount > MAX_AMS_COUNT))) {
     throw new Error("Unsupported or invalid filament register format.");
   }
   const ids = new Set<string>();
   const slots = new Set<string>();
-  return value.items.map((raw): FilamentInventoryItem => {
+  const items = value.items.map((raw): FilamentInventoryItem => {
     const keys = ["id", "material", "name", "hex", "productCode", "quantity", "amsSlot"];
     if (!isRecord(raw) || Object.keys(raw).length !== keys.length ||
         Object.keys(raw).some((key) => !keys.includes(key))) throw new Error("A filament entry has an invalid format.");
@@ -65,11 +74,16 @@ export function parseFilamentInventory(text: string): FilamentInventoryItem[] {
       amsSlot: amsSlot as AmsSlot | "",
     };
   });
+  return { version: 1, items, amsCount: (value.amsCount as number | undefined) ?? DEFAULT_AMS_COUNT };
 }
 
-export function serializeFilamentInventory(items: readonly FilamentInventoryItem[]): string {
-  const validated = parseFilamentInventory(JSON.stringify({ version: 1, items }));
-  return JSON.stringify({ version: 1, items: validated }, null, 2);
+export function parseFilamentInventory(text: string): FilamentInventoryItem[] {
+  return parseFilamentRegister(text).items;
+}
+
+export function serializeFilamentInventory(items: readonly FilamentInventoryItem[], amsCount = DEFAULT_AMS_COUNT): string {
+  const validated = parseFilamentRegister(JSON.stringify({ version: 1, items, amsCount }));
+  return JSON.stringify(validated, null, 2);
 }
 
 export function parseFilamentClipboard(text: string): ParsedFilamentEntry[] {
@@ -106,17 +120,24 @@ export function parseFilamentClipboard(text: string): ParsedFilamentEntry[] {
 }
 
 /** Loaded AMS filament colors come first, followed by stocked and then suggested colors. */
-export function filamentPalette(items: readonly FilamentInventoryItem[]) {
+export function isEnabledAmsSlot(slot: AmsSlot | "", amsCount: number): boolean {
+  return slot !== "" && amsSlots.indexOf(slot) < amsCount * 4;
+}
+
+export function filamentPalette(items: readonly FilamentInventoryItem[], amsCount = DEFAULT_AMS_COUNT): { name: string; hex: string; loaded?: boolean }[] {
   const activeItems = items
     .filter((item) => item.quantity > 0)
     .slice()
     .sort((a, b) => {
-      if (a.amsSlot && !b.amsSlot) return -1;
-      if (!a.amsSlot && b.amsSlot) return 1;
-      return a.amsSlot.localeCompare(b.amsSlot);
+      const aLoaded = isEnabledAmsSlot(a.amsSlot, amsCount);
+      const bLoaded = isEnabledAmsSlot(b.amsSlot, amsCount);
+      if (aLoaded !== bLoaded) return aLoaded ? -1 : 1;
+      return aLoaded ? a.amsSlot.localeCompare(b.amsSlot) : 0;
     });
   const seen = new Set<string>();
-  return [...activeItems.map(({ name, hex }) => ({ name, hex })), ...bambuColors]
+  return [...activeItems.map(({ name, hex, amsSlot }) => ({
+    name, hex, ...(isEnabledAmsSlot(amsSlot, amsCount) ? { loaded: true } : {}),
+  })), ...bambuColors]
     .filter(({ hex }) => {
       const normalized = hex.toUpperCase();
       if (seen.has(normalized)) return false;

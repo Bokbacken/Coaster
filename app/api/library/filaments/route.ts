@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { libraryDirectory, sameOriginRequest } from "../../../utils/sharedLibrary";
-import { readSharedFilamentInventory, writeSharedFilamentInventory } from "../../../utils/sharedFilament";
+import { readSharedFilamentRegister, writeSharedFilamentRegister } from "../../../utils/sharedFilament";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,9 +9,9 @@ const MAX_BYTES = 1_000_000;
 
 export async function GET() {
   try {
-    const items = await readSharedFilamentInventory();
-    if (!items) return NextResponse.json({ error: "No shared filament register has been saved yet." }, { status: 404 });
-    return NextResponse.json({ version: 1, items }, { headers: { "Cache-Control": "no-store" } });
+    const register = await readSharedFilamentRegister();
+    if (!register) return NextResponse.json({ error: "No shared filament register has been saved yet." }, { status: 404 });
+    return NextResponse.json(register, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Could not read the shared filament register." }, { status: 500 });
   }
@@ -57,12 +57,13 @@ export async function PUT(request: Request) {
   try {
     const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (body === null || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body).some((key) => key !== "version" && key !== "items") ||
+        Object.keys(body).some((key) => key !== "version" && key !== "items" && key !== "amsCount") ||
         (body as { version?: unknown }).version !== 1) {
       throw new Error("Unsupported shared filament register format.");
     }
-    const items = await writeSharedFilamentInventory((body as { items?: unknown }).items, libraryDirectory());
-    return NextResponse.json({ version: 1, items }, { headers: { "Cache-Control": "no-store" } });
+    const { items, amsCount } = body as { items?: unknown; amsCount?: unknown };
+    const register = await writeSharedFilamentRegister(items, amsCount, libraryDirectory());
+    return NextResponse.json(register, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid filament register.";
     const status = message.includes("too large") ? 413 : 400;

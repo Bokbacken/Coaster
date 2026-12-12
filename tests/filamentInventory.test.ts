@@ -4,8 +4,10 @@ import { bambuColors } from "../app/utils/colors.ts";
 import {
   amsSlots,
   filamentPalette,
+  isEnabledAmsSlot,
   parseFilamentClipboard,
   parseFilamentInventory,
+  parseFilamentRegister,
   serializeFilamentInventory,
   type FilamentInventoryItem,
 } from "../app/utils/filamentInventory.ts";
@@ -47,13 +49,46 @@ test("palette prioritizes loaded AMS slots, then in-stock inventory, then built-
     item({ id: "duplicate", name: "Same red", hex: "#dc2626", quantity: 1 }),
   ]);
   assert.deepEqual(palette.slice(0, 3), [
-    { name: "Loaded black", hex: "#202020" },
-    { name: "Loaded blue", hex: "#1E3A8A" },
+    { name: "Loaded black", hex: "#202020", loaded: true },
+    { name: "Loaded blue", hex: "#1E3A8A", loaded: true },
     { name: "Stock red", hex: "#DC2626" },
   ]);
   assert.equal(palette.some(({ name }) => name === "Empty green"), false);
   assert.equal(palette.filter(({ hex }) => hex.toUpperCase() === "#DC2626").length, 1);
   assert.ok(palette.some(({ hex }) => hex === bambuColors[0].hex));
+});
+
+test("v1 registers default to three AMS units and preserve explicit configuration", () => {
+  const items = [item({ amsSlot: "D4" })];
+  assert.deepEqual(parseFilamentRegister(data(items)), { version: 1, items, amsCount: 3 });
+  for (const count of [0, 1, 2, 3, 4]) {
+    assert.deepEqual(parseFilamentRegister(serializeFilamentInventory(items, count)), { version: 1, items, amsCount: count });
+  }
+  for (const count of [-1, 5, 1.5, null, "3"]) {
+    assert.throws(() => parseFilamentRegister(JSON.stringify({ version: 1, items, amsCount: count })));
+  }
+});
+
+test("only enabled slots are loaded and disabling units keeps their assignments", () => {
+  const items = [
+    item({ id: "d", name: "D", hex: "#333333", amsSlot: "D4" }),
+    item({ id: "b", name: "B", hex: "#222222", amsSlot: "B1" }),
+    item({ id: "a", name: "A", hex: "#111111", amsSlot: "A4" }),
+    item({ id: "dupe", name: "Duplicate", hex: "#333333", amsSlot: "" }),
+  ];
+  assert.deepEqual(filamentPalette(items, 1).slice(0, 3), [
+    { name: "A", hex: "#111111", loaded: true },
+    { name: "D", hex: "#333333" },
+    { name: "B", hex: "#222222" },
+  ]);
+  assert.deepEqual(filamentPalette(items, 4).slice(0, 3).map(({ name, loaded }) => [name, loaded]), [
+    ["A", true], ["B", true], ["D", true],
+  ]);
+  assert.equal(filamentPalette(items, 0).some(({ loaded }) => loaded), false);
+  for (const count of [0, 1, 2, 3, 4]) {
+    assert.equal(amsSlots.filter((slot) => isEnabledAmsSlot(slot, count)).length, count * 4);
+  }
+  assert.equal(parseFilamentRegister(serializeFilamentInventory(items, 1)).items[0].amsSlot, "D4");
 });
 
 test("parses copied Bambu filament entries and AMS 2 Pro slots", () => {
