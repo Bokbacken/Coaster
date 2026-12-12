@@ -1,5 +1,5 @@
 import type { CoasterParams } from "./types";
-import { footprintArea } from "./geometry.ts";
+import { footprintArea, starDepthLimits } from "./geometry.ts";
 
 export function validateParams(params: CoasterParams): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
@@ -8,6 +8,7 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   const dimensions = [diameter, totalThickness, colorDepth, layerHeight];
   if (typeof params.extendBase !== "boolean") errors.push("Choose whether artwork extends the base.");
   if (params.shape === "roundedRect") dimensions.push(height, params.cornerRadius);
+  if (params.shape === "polygon") dimensions.push(height);
   if (params.shape === "triangle") dimensions.push(params.cornerRadius);
   if (params.shape === "polygon") dimensions.push(params.outerCornerRadius);
   if (params.shape === "star") dimensions.push(params.starDepth, params.innerCornerRadius, params.outerCornerRadius);
@@ -16,7 +17,7 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   }
   if (!["circle", "triangle", "roundedRect", "cloud", "polygon", "star"].includes(params.shape)) errors.push("Choose a supported shape.");
   if (diameter < 50 || diameter > 200) errors.push("Width / diameter must be 50–200 mm.");
-  if (params.shape === "roundedRect" && (height < 50 || height > 200)) errors.push("Height must be 50–200 mm.");
+  if ((params.shape === "roundedRect" || params.shape === "polygon") && (height < 50 || height > 200)) errors.push("Height must be 50–200 mm.");
   if ((params.shape === "triangle" || params.shape === "roundedRect") && (params.cornerRadius < 0 ||
       (params.shape === "roundedRect" && params.cornerRadius > Math.min(diameter, height) / 2) ||
       (params.shape === "triangle" && params.cornerRadius > diameter * Math.sqrt(3) / 6))) {
@@ -24,15 +25,16 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   }
   if (params.shape === "polygon" &&
       (!Number.isInteger(params.polygonSides) || params.polygonSides < 3 || params.polygonSides > 12 ||
-       params.outerCornerRadius < 0 || params.outerCornerRadius > diameter / 4)) {
+       params.outerCornerRadius < 0 || params.outerCornerRadius > Math.min(diameter, height) / 4)) {
     errors.push("Regular polygons need 3–12 sides and a corner radius no larger than one quarter of their width.");
   }
+  const starLimits = starDepthLimits(params);
   if (params.shape === "star" &&
       (!Number.isInteger(params.starPoints) || params.starPoints < 3 || params.starPoints > 12 ||
-       params.starDepth < 1 || params.starDepth > diameter * 0.45 ||
+       params.starDepth < starLimits.min - 1e-9 || params.starDepth > starLimits.max + 1e-9 ||
        params.innerCornerRadius < 0 || params.innerCornerRadius > diameter / 4 ||
        params.outerCornerRadius < 0 || params.outerCornerRadius > diameter / 4)) {
-    errors.push("Stars need 3–12 points, a depth from 1 mm to 45% of their width, and corner radii no larger than one quarter of their width.");
+    errors.push(`Stars need 3–12 points, a depth from ${starLimits.min.toFixed(2)} to ${starLimits.max.toFixed(2)} mm, and corner radii no larger than one quarter of their width.`);
   }
   if (totalThickness < 1 || totalThickness > 5) errors.push("Thickness must be 1–5 mm.");
   if (colorDepth < 0.2 || colorDepth > 1) errors.push("Color depth must be 0.2–1 mm.");

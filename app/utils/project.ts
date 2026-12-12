@@ -1,5 +1,6 @@
 import { defaults, type CoasterParams } from "./types.ts";
 import { validateParams } from "./validators.ts";
+import { starDepthLimits } from "./geometry.ts";
 
 export interface ProjectFile {
   version: 1;
@@ -190,7 +191,7 @@ export function parseProject(text: string): ProjectFile {
   keys(rawParams, paramKeys);
   for (const key of polygonParamKeys) {
     const field = rawParams[key];
-    if (field !== undefined && (typeof field !== "number" || !Number.isFinite(field) || field < 0 || field > 10000)) fail();
+    if (field !== undefined && (typeof field !== "number" || !Number.isFinite(field) || (key !== "starDepth" && field < 0) || Math.abs(field) > 10000)) fail();
   }
   for (const key of ["polygonSides", "starPoints"] as const) {
     const field = rawParams[key];
@@ -220,6 +221,11 @@ export function parseProject(text: string): ProjectFile {
     extendBase: isLegacy ? false : rawParams.extendBase,
     coreColor: isLegacy || missingCoreColor ? rawParams.supportColor : rawParams.coreColor,
   } as unknown as CoasterParams;
+  // Older projects allowed deeper stars; keep them loadable with a nondegenerate outline.
+  if (params.shape === "star" && params.starDepth > starDepthLimits(params).max &&
+      params.starDepth <= params.diameter * 0.45) {
+    params.starDepth = starDepthLimits(params).max;
+  }
   if (validateParams(params).errors.length || !Number.isInteger(value.colorLimit) ||
       (value.colorLimit as number) < 1 || (value.colorLimit as number) > 32) fail();
   validateProjectCanvas(value.canvas);

@@ -123,6 +123,11 @@ test("migrates projects saved before polygon settings and accepts new parametric
   star.params.innerCornerRadius = 2;
   star.params.outerCornerRadius = 1;
   assert.equal(parse(star).params.starPoints, 7);
+  star.params.starDepth = -1;
+  assert.equal(parse(star).params.starDepth, -1);
+  star.params.starPoints = 3;
+  star.params.starDepth = 30;
+  assert(parse(star).params.starDepth < 25);
 });
 
 test("rejects excessive size, object count, depth and paths", () => {

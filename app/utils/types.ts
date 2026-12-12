@@ -23,7 +23,7 @@ export interface CoasterParams {
 export const defaults: CoasterParams = {
   shape: "circle",
   diameter: 100,
-  height: 80,
+  height: 100,
   cornerRadius: 12,
   polygonSides: 6,
   starPoints: 5,

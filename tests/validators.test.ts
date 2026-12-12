@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { defaults } from "../app/utils/types.ts";
 import { validateParams } from "../app/utils/validators.ts";
+import { starDepthLimits } from "../app/utils/geometry.ts";
 
 test("defaults and the supported dimension boundaries are valid", () => {
   assert.equal(defaults.totalThickness, 1.6);
@@ -47,7 +48,7 @@ test("validates corner radii and warns for double-sided irregular bases", () => 
   assert.deepEqual(validateParams({ ...defaults, shape: "triangle", doubleSided: true, totalThickness: 1.6 }).warnings
     .some((warning) => /irregular base/.test(warning)), true);
   assert.match(validateParams({ ...defaults, shape: "triangle", cornerRadius: 30 }).errors.join(), /Corner radius/);
-  assert.match(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 41 }).errors.join(), /Corner radius/);
+  assert.match(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 51 }).errors.join(), /Corner radius/);
   assert.deepEqual(validateParams({ ...defaults, shape: "roundedRect", cornerRadius: 20 }).errors, []);
   assert.match(validateParams({ ...defaults, coreColor: "black" }).errors.join(), /core filament/);
 });
@@ -66,5 +67,9 @@ test("validates regular polygon and star geometry settings", () => {
   }).errors, []);
   assert.ok(validateParams({ ...defaults, shape: "polygon", polygonSides: 2 }).errors.length > 0);
   assert.ok(validateParams({ ...defaults, shape: "star", starPoints: 13 }).errors.length > 0);
-  assert.ok(validateParams({ ...defaults, shape: "star", starDepth: 0 }).errors.length > 0);
+  const star = { ...defaults, shape: "star" as const };
+  const { min, max } = starDepthLimits(star);
+  for (const depth of [min, -1, 0, max]) assert.deepEqual(validateParams({ ...star, starDepth: depth }).errors, []);
+  for (const depth of [min - 0.01, max + 0.01]) assert.ok(validateParams({ ...star, starDepth: depth }).errors.length);
+  assert.ok(validateParams({ ...defaults, shape: "polygon", height: NaN }).errors.length > 0);
 });

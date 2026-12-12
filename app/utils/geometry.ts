@@ -6,6 +6,20 @@ type Point = [number, number];
 const stablePoints = (points: Point[]): Point[] =>
   points.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
 
+/** Physical size represented by the 600-unit design canvas, in millimetres. */
+export function physicalScale(params: CoasterParams): number {
+  return params.shape === "polygon" || params.shape === "roundedRect"
+    ? Math.max(params.diameter, params.height) : params.diameter;
+}
+
+/** Keep star valleys away from the centre and all vertices within the outer circumcircle. */
+export function starDepthLimits(params: CoasterParams): { min: number; max: number } {
+  const count = Number.isFinite(params.starPoints) ? Math.max(3, Math.min(12, Math.round(params.starPoints))) : 3;
+  const radius = params.diameter / 2;
+  const chord = radius * Math.cos(Math.PI / count);
+  return { min: chord - radius, max: chord - 0.1 };
+}
+
 function roundedPolygon(vertices: Point[], radii: number | number[], segments: number): Point[] {
   const radiusAt = (index: number) => Array.isArray(radii) ? radii[index] ?? 0 : radii;
   if (vertices.every((_, index) => radiusAt(index) <= 0)) return vertices;
@@ -32,11 +46,10 @@ function roundedPolygon(vertices: Point[], radii: number | number[], segments: n
     const actualRadius = tangent * Math.tan(angle / 2);
     const turn = (x - px) * (ny - y) - (y - py) * (nx - x);
     const convex = turn * direction > 0;
-    const bisectorSign = convex ? 1 : -1;
     const bisectorLength = Math.hypot(ux + vx, uy + vy);
     const centerDistance = actualRadius / Math.sin(angle / 2);
-    const cx = x + bisectorSign * (ux + vx) / bisectorLength * centerDistance;
-    const cy = y + bisectorSign * (uy + vy) / bisectorLength * centerDistance;
+    const cx = x + (ux + vx) / bisectorLength * centerDistance;
+    const cy = y + (uy + vy) / bisectorLength * centerDistance;
     const startX = x + ux * tangent, startY = y + uy * tangent;
     const endX = x + vx * tangent, endY = y + vy * tangent;
     points.push([startX, startY]);
@@ -58,7 +71,7 @@ function roundedPolygon(vertices: Point[], radii: number | number[], segments: n
 export function shapePoints(params: CoasterParams, segments = 128): Point[] {
   const n = Number.isFinite(segments) ? Math.min(4096, Math.max(12, Math.floor(segments))) : 128;
   const points: Point[] = [];
-  const scale = 600 / Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter);
+  const scale = DESIGN_SIZE / physicalScale(params);
   const radius = Number.isFinite(params.cornerRadius) ? Math.max(0, params.cornerRadius) * scale : 0;
   const outerRadius = Number.isFinite(params.outerCornerRadius) ? Math.max(0, params.outerCornerRadius) * scale : 0;
   const innerRadius = Number.isFinite(params.innerCornerRadius) ? Math.max(0, params.innerCornerRadius) * scale : 0;
@@ -72,19 +85,36 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
     return stablePoints(roundedPolygon([[300 + w / 2, 300 - h / 2], [300 + w / 2, 300 + h / 2],
       [300 - w / 2, 300 + h / 2], [300 - w / 2, 300 - h / 2]], r, n));
   }
-  if (params.shape === "polygon" || params.shape === "star") {
-    const count = params.shape === "polygon"
-      ? Math.max(3, Math.min(12, Math.round(params.polygonSides || 3)))
-      : Math.max(3, Math.min(12, Math.round(params.starPoints || 3))) * 2;
-    const inner = params.shape === "star"
-      ? Math.max(1, 300 - Math.max(0, Math.min(149, params.starDepth || 0)) * scale)
-      : 0;
+  if (params.shape === "polygon") {
+    const count = Math.max(3, Math.min(12, Math.round(params.polygonSides || 3)));
+    const rotation = count === 4 ? -Math.PI / 4 : -Math.PI / 2;
+    const unit: Point[] = Array.from({ length: count }, (_, i) => {
+      const angle = rotation + i * 2 * Math.PI / count;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    const xs = unit.map(([x]) => x), ys = unit.map(([, y]) => y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const vertices: Point[] = unit.map(([x, y]) => [
+      300 + ((x - minX) / (maxX - minX) - 0.5) * params.diameter * scale,
+      300 + ((y - minY) / (maxY - minY) - 0.5) * params.height * scale,
+    ]);
+    return stablePoints(roundedPolygon(vertices, outerRadius, n));
+  }
+  if (params.shape === "star") {
+    const tips = Math.max(3, Math.min(12, Math.round(params.starPoints || 3)));
+    const limits = starDepthLimits(params);
+    const depth = Math.max(limits.min, Math.min(limits.max, params.starDepth || 0));
+    const outer = params.diameter * scale / 2;
+    const inner = outer * Math.cos(Math.PI / tips) - depth * scale;
     const vertices: Point[] = [];
     const radii: number[] = [];
+    const count = depth === 0 ? tips : tips * 2;
+    const rotation = tips === 4 ? -Math.PI / 4 : -Math.PI / 2;
     for (let i = 0; i < count; i++) {
-      const isOuter = params.shape === "polygon" || i % 2 === 0;
-      const r = isOuter ? 300 : inner;
-      const angle = -Math.PI / 2 + i * 2 * Math.PI / count;
+      const isOuter = depth === 0 || i % 2 === 0;
+      const r = isOuter ? outer : inner;
+      const angle = rotation + i * 2 * Math.PI / count;
       vertices.push([300 + r * Math.cos(angle), 300 + r * Math.sin(angle)]);
       radii.push(isOuter ? outerRadius : innerRadius);
     }
@@ -107,7 +137,7 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
 /** Physical outline area in mm², using the same polygon as the exported mesh. */
 export function footprintArea(params: CoasterParams): number {
   const points = shapePoints(params);
-  const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / 600;
+  const scale = physicalScale(params) / DESIGN_SIZE;
   let twiceArea = 0;
   for (let i = 0; i < points.length; i++) {
     const [x1, y1] = points[i], [x2, y2] = points[(i + 1) % points.length];
@@ -251,7 +281,7 @@ export async function meshFromRaster(
   const allocated: Array<CrossSection | Manifold> = [];
   const own = <T extends CrossSection | Manifold>(object: T): T => { allocated.push(object); return object; };
   try {
-    const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / DESIGN_SIZE;
+    const scale = physicalScale(params) / DESIGN_SIZE;
     const points = shapePoints(params);
     if (params.extendBase) {
       for (const surface of surfaces) {

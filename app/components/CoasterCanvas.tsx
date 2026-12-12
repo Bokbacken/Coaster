@@ -2,7 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
-import { shapePoints } from "../utils/geometry";
+import { physicalScale, shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
@@ -121,6 +121,12 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         layer.style.height = "100%";
         layer.style.touchAction = "none";
       }
+      // CSS scales the scene without changing project coordinates; refresh Fabric's
+      // pointer offset after resizing, scrolling, or revealing the other side.
+      const updateOffset = () => c.calcOffset();
+      const resizeObserver = new ResizeObserver(updateOffset);
+      resizeObserver.observe(host);
+      window.addEventListener("scroll", updateOffset, { capture: true, passive: true });
 
       let locked = false;
       let drawing = false;
@@ -664,8 +670,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             setError("Text inset must be between 0 and 20 mm.");
             return;
           }
-          const mmPerPixel = Math.max(settings.params.diameter,
-            settings.params.shape === "roundedRect" ? settings.params.height : settings.params.diameter) / SIZE;
+          const mmPerPixel = physicalScale(settings.params) / SIZE;
           const fontSize = settings.textSizeMm / mmPerPixel;
           const fill = selectedColor();
           const bold = settings.wordArtStyle === "bold" || settings.wordArtStyle === "boldOutline" || settings.wordArtStyle === "boldItalic";
@@ -743,7 +748,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             propsRef.current.stamp,
             selectedColor(),
             propsRef.current.stampSize,
-            propsRef.current.params.diameter,
+            physicalScale(propsRef.current.params),
           );
           object.set({ left: point.x, top: point.y, originX: "center", originY: "center" });
           object.setCoords();
@@ -972,6 +977,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       emit("Empty design");
       notifyHistory();
       cleanup = () => {
+        resizeObserver.disconnect();
+        window.removeEventListener("scroll", updateOffset, true);
         if (locked) propsRef.current.onBusyChange?.(false);
         window.removeEventListener("keydown", keyDown);
         c.upperCanvasEl.removeEventListener("contextmenu", contextMenu);
@@ -1004,9 +1011,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
   }, []);
 
   return (
-    <div className="w-full min-w-0 space-y-3" style={{ width: "100%", minWidth: 0 }}>
+    <div className="coaster-editor w-full min-w-0 space-y-3">
       <div
-        className="relative mx-auto aspect-square w-full max-w-[800px] overflow-hidden rounded-xl border border-slate-300"
+        className="coaster-canvas relative mx-auto overflow-hidden rounded-xl border border-slate-300"
         style={{ backgroundColor: "#e5e7eb", backgroundImage: "conic-gradient(#cbd5e1 25%, transparent 0 50%, #cbd5e1 0 75%, transparent 0)", backgroundSize: "20px 20px" }}
         aria-label="Coaster design canvas"
         aria-busy={busy || !ready}

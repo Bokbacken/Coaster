@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import ManifoldModule from "manifold-3d";
-import { footprintArea, meshFromRaster, shapePoints } from "../app/utils/geometry.ts";
+import { footprintArea, meshFromRaster, physicalScale, shapePoints, starDepthLimits } from "../app/utils/geometry.ts";
 import { validateParams } from "../app/utils/validators.ts";
 import { defaults, type ColorMesh, type CoasterParams } from "../app/utils/types.ts";
 import { DESIGN_SIZE, WORKSPACE_SIZE } from "../app/utils/canvasSize.ts";
@@ -256,7 +256,8 @@ test("regular polygons and stars support independent inside and outside corner r
   assert.equal(shapePoints(star).length, 12);
   const roundedStar = shapePoints({ ...star, innerCornerRadius: 3, outerCornerRadius: 2 });
   assert(roundedStar.length > 12);
-  assert(footprintArea({ ...star, innerCornerRadius: 3, outerCornerRadius: 2 }) < footprintArea(star));
+  assert(footprintArea({ ...star, innerCornerRadius: 3 }) > footprintArea(star));
+  assert(footprintArea({ ...star, outerCornerRadius: 2 }) < footprintArea(star));
 
   for (const settings of [polygon, { ...polygon, outerCornerRadius: 3 }, star,
     { ...star, innerCornerRadius: 3, outerCornerRadius: 2 }]) {
@@ -268,6 +269,63 @@ test("regular polygons and stars support independent inside and outside corner r
   assert(validateParams({ ...star, starPoints: 2 }).errors.length > 0);
   assert(validateParams({ ...star, starDepth: 60 }).errors.length > 0);
   assert(validateParams({ ...polygon, polygonSides: 2 }).errors.length > 0);
+});
+
+test("star depth is the signed distance from the tip chord and zero omits midpoint vertices", () => {
+  for (const count of [3, 4, 5, 12]) {
+    const star = { ...defaults, shape: "star" as const, starPoints: count };
+    const { min, max } = starDepthLimits(star);
+    for (const depth of [min, 0, Math.min(10, max), max]) {
+      const points = shapePoints({ ...star, starDepth: depth });
+      if (depth === 0) { assert.equal(points.length, count); continue; }
+      const [a, middle, b] = points;
+      const cross = (b[0] - a[0]) * (middle[1] - a[1]) - (b[1] - a[1]) * (middle[0] - a[0]);
+      const actual = cross / Math.hypot(b[0] - a[0], b[1] - a[1]) * physicalScale(star) / DESIGN_SIZE;
+      assert(Math.abs(actual - depth) < 1e-5, `${count} tips depth ${depth}: ${actual}`);
+    }
+    const rounded = shapePoints({ ...star, starDepth: 0, outerCornerRadius: 20 });
+    const polygonOnly = shapePoints({ ...star, starDepth: 0, outerCornerRadius: 20, innerCornerRadius: 20 });
+    assert.deepEqual(rounded, polygonOnly);
+  }
+});
+
+test("rounded star corners follow convexity in both depth directions without crossings", () => {
+  const base = { ...defaults, shape: "star" as const, starPoints: 5, starDepth: -5 };
+  assert(footprintArea({ ...base, innerCornerRadius: 3 }) < footprintArea(base));
+  assert(footprintArea({ ...base, outerCornerRadius: 3 }) < footprintArea(base));
+  const cross = (a: number[], b: number[], c: number[]) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (const count of [3, 5, 12]) {
+    const star = { ...base, starPoints: count };
+    const { min, max } = starDepthLimits(star);
+    for (const depth of [min, 0, max]) {
+      const points = shapePoints({ ...star, starDepth: depth, innerCornerRadius: 25, outerCornerRadius: 25 });
+      for (let i = 0; i < points.length; i++) for (let j = i + 2; j < points.length; j++) {
+        if (i === 0 && j === points.length - 1) continue;
+        const a = points[i], b = points[(i + 1) % points.length];
+        const c = points[j], d = points[(j + 1) % points.length];
+        assert(!(cross(a, b, c) * cross(a, b, d) < -1e-10 &&
+          cross(c, d, a) * cross(c, d, b) < -1e-10));
+      }
+    }
+  }
+});
+
+test("polygon dimensions and axis-aligned square agree with exported solid", async () => {
+  for (const [width, height] of [[100, 80], [80, 120]]) {
+    const settings = { ...defaults, shape: "polygon" as const, polygonSides: 4, diameter: width, height,
+      outerCornerRadius: 0, extendBase: false };
+    const points = shapePoints(settings);
+    const x = points.map(([x]) => x), y = points.map(([, y]) => y);
+    const scale = physicalScale(settings) / DESIGN_SIZE;
+    assert(Math.abs((Math.max(...x) - Math.min(...x)) * scale - width) < 1e-5);
+    assert(Math.abs((Math.max(...y) - Math.min(...y)) * scale - height) < 1e-5);
+    assert(Math.abs(footprintArea(settings) - width * height) < 1e-3);
+    const [mesh] = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], settings, manifold);
+    const solid = toSolid(mesh);
+    try { assert(Math.abs(solid.volume() - footprintArea(settings) * settings.totalThickness) < 0.02); }
+    finally { solid.delete(); }
+  }
 });
 
 test("base extension includes overhanging and base-colored pixels, and rejects detached islands", async () => {

@@ -10,6 +10,7 @@ import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./utils/canvasSize";
+import { physicalScale } from "./utils/geometry";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -52,7 +53,7 @@ export default function Home() {
   const history = histories[side];
   const designColors = usedColors(params.supportColor, [...(snapshot?.colors ?? []), ...(params.doubleSided && snapshot?.back ? snapshot.back.colors : [])],
     params.doubleSided ? [params.coreColor] : []);
-  const maxDimension = params.shape === "roundedRect" ? Math.max(params.diameter, params.height) : params.diameter;
+  const maxDimension = physicalScale(params);
   const outerMarginMm = Number.isFinite(maxDimension)
     ? (WORKSPACE_MARGIN * maxDimension / DESIGN_SIZE).toFixed(1) : "—";
   const updateFilamentPalette = useCallback((palette: { name: string; hex: string; loaded?: boolean }[]) => setFilamentPalette(palette), []);
@@ -178,8 +179,8 @@ export default function Home() {
                   );
                 })}
               </div>
-              <label className="range-label" htmlFor="stamp-size">Stamp size <output>{Math.max(minimumStampSize(stamp, params.diameter), stampSize)} px</output></label>
-              <input id="stamp-size" type="range" min={minimumStampSize(stamp, params.diameter)} max="300" value={Math.max(minimumStampSize(stamp, params.diameter), stampSize)} onChange={(event) => setStampSize(Number(event.target.value))} />
+              <label className="range-label" htmlFor="stamp-size">Stamp size <output>{Math.max(minimumStampSize(stamp, maxDimension), stampSize)} px</output></label>
+              <input id="stamp-size" type="range" min={minimumStampSize(stamp, maxDimension)} max="300" value={Math.max(minimumStampSize(stamp, maxDimension), stampSize)} onChange={(event) => setStampSize(Number(event.target.value))} />
             </div>
             <button type="button" className="text-button delete-button" onClick={() => canvas.current?.deleteSelection()}>Delete selection</button>
             <button type="button" className="text-button" onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }}>Clear canvas <kbd>⇧ C</kbd></button>
@@ -200,7 +201,7 @@ export default function Home() {
             </div>
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
-            {([0, 1] as const).map((index) => <div key={index} style={{ display: side === index ? undefined : "none" }}>
+            {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
               <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
