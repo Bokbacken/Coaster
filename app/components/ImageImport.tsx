@@ -136,8 +136,8 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
         <label htmlFor={`${id}-alpha-threshold`}>Opacity threshold: {alphaThreshold}</label>
         <input id={`${id}-alpha-threshold`} type="range" min="1" max="255" value={alphaThreshold} onChange={(event) => setAlphaThreshold(Number(event.target.value))} />
         <p>Pixels with alpha below this threshold become transparent; all others become solid colors. Default 128 is 50% opacity.</p>
-        <label className={styles.check}><input type="checkbox" checked={throughColor} onChange={(event) => setThroughColor(event.target.checked)} /> Full-thickness through-color</label>
-        <p>Apply through-color to this imported image only, not text, stamps or other artwork.</p>
+        <label className={styles.check}><input type="checkbox" checked={throughColor} onChange={(event) => setThroughColor(event.target.checked)} /> Image colors through entire coaster</label>
+        <p>Image colors run through the full thickness, aligning the front and back. Viewed from underneath, the image appears reversed. Text, stamps and other artwork remain surface-only.</p>
         {limit < 1 && <p>At least one color is required to import.</p>}
         {result && <>
           <canvas ref={previewRef} className={styles.preview} aria-label="Processed image preview" />
