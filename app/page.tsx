@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import MenuBar from "./components/MenuBar";
 import ToolBar from "./components/ToolBar";
-import { defaults, type CanvasHandle, type DesignSnapshot, type DrawingShapeSettings, type FontChoice, type ImageSelection, type ObjectClipboard, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
+import { defaults, type CanvasHandle, type DesignSnapshot, type DrawingShapeSettings, type FontChoice, type ImageSelection, type ObjectClipboard, type SelectionCapabilities, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
@@ -16,6 +16,8 @@ const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
   loading: () => <div className="canvas-loading">Preparing your workspace…</div>,
 });
+
+const noSelection: SelectionCapabilities = { count: 0, canGroup: false, canUngroup: false };
 
 export default function Home() {
   const [params, setParams] = useState(defaults);
@@ -42,7 +44,7 @@ export default function Home() {
   const [snapshots, setSnapshots] = useState<[DesignSnapshot | null, DesignSnapshot | null]>([null, null]);
   const [histories, setHistories] = useState<[[boolean, boolean], [boolean, boolean]]>([[false, false], [false, false]]);
   const [singleSelections, setSingleSelections] = useState<[boolean, boolean]>([false, false]);
-  const [selections, setSelections] = useState<[boolean, boolean]>([false, false]);
+  const [selections, setSelections] = useState<[SelectionCapabilities, SelectionCapabilities]>([noSelection, noSelection]);
   const [hasClipboard, setHasClipboard] = useState(false);
   const clipboard = useRef<ObjectClipboard | null>(null);
   const [imageSelections, setImageSelections] = useState<[ImageSelection | null, ImageSelection | null]>([null, null]);
@@ -228,17 +230,25 @@ export default function Home() {
             <div className="canvas-actions" role="group" aria-label="Canvas actions">
               <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶ <span>Undo</span> <kbd>Z</kbd></button>
               <button type="button" disabled={!history[1] || busy || canvasBusy} onClick={() => canvas.current?.redo()} title="Redo (Y)" aria-label="Redo">↷ <span>Redo</span> <kbd>Y</kbd></button>
-              <button type="button" disabled={!selections[side] || busy || canvasBusy} onClick={() => canvas.current?.copySelection()} title="Copy selection (Ctrl/⌘+C)">Copy</button>
+              <button type="button" disabled={!selections[side].count || busy || canvasBusy} onClick={() => canvas.current?.copySelection()} title="Copy selection (Ctrl/⌘+C)">Copy</button>
               <button type="button" disabled={!hasClipboard || busy || canvasBusy} onClick={() => canvas.current?.pasteSelection()} title="Paste objects (Ctrl/⌘+V)">Paste</button>
               <button type="button" disabled={busy || canvasBusy} onClick={() => canvas.current?.deleteSelection()} title="Delete selection (Del)" aria-label="Delete selection">⌫ <span>Delete</span> <kbd>Del</kbd></button>
               <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(-1)} title="Move one selected object backward">↓ <span>Backward</span></button>
               <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(1)} title="Move one selected object forward">↑ <span>Forward</span></button>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].canGroup} onClick={() => canvas.current?.groupSelection()} title="Group selected objects, preserving their colors">Group</button>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].canUngroup} onClick={() => canvas.current?.ungroupSelection()} title="Ungroup the selected group">Ungroup</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("left")} title="Align selected objects to the left edge">Align left</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("hcenter")} title="Center selected objects horizontally">Center H</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("right")} title="Align selected objects to the right edge">Align right</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("top")} title="Align selected objects to the top edge">Align top</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("vcenter")} title="Center selected objects vertically">Center V</button>
+              <button type="button" disabled={busy || canvasBusy || selections[side].count < 2} onClick={() => canvas.current?.alignSelection("bottom")} title="Align selected objects to the bottom edge">Align bottom</button>
               <button type="button" disabled={busy || canvasBusy} onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }} title="Clear canvas (Shift+C)" aria-label="Clear canvas">⌧ <span>Clear</span> <kbd>⇧ C</kbd></button>
             </div>
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

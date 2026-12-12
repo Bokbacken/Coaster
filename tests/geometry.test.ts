@@ -61,6 +61,33 @@ test("composited face artwork preserves through-image layer priority in physical
   }
 });
 
+test("back-face through-image previews participate in the composited surface stack", async () => {
+  const width = 16, through = new Uint8ClampedArray(width * width * 4);
+  const front = new Uint8ClampedArray(through.length), back = new Uint8ClampedArray(through.length);
+  const index = (7 * width + 6) * 4;
+  const backIndex = (7 * width + 9) * 4;
+  through.set([255, 0, 0, 255], index);
+  const settings = { ...params, shape: "circle" as const, extendBase: false };
+  const pixelArea = (settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / width) ** 2;
+  for (const [backColor, expectedRed, expectedBlue] of [
+    [[255, 0, 0, 255], settings.totalThickness, 0],
+    [[0, 0, 255, 255], settings.totalThickness - settings.colorDepth, settings.colorDepth],
+  ] as const) {
+    back.set(backColor, backIndex);
+    const meshes = await meshFromRaster(front, width, width, ["#FF0000", "#0000FF"], settings, manifold,
+      { pixels: through, colors: ["#FF0000"] }, { pixels: back, colors: ["#FF0000", "#0000FF"] });
+    const red = toSolid(meshes.find((mesh) => mesh.color === "#FF0000")!);
+    try {
+      assert(Math.abs(red.volume() - pixelArea * expectedRed) < 0.01);
+      if (expectedBlue) {
+        const blue = toSolid(meshes.find((mesh) => mesh.color === "#0000FF")!);
+        try { assert(Math.abs(blue.volume() - pixelArea * expectedBlue) < 0.01); } finally { blue.delete(); }
+      } else assert.equal(meshes.some((mesh) => mesh.color === "#0000FF"), false);
+    } finally { red.delete(); }
+    back.fill(0);
+  }
+});
+
 test("independent faces and through layers remain disjoint, watertight and correctly mirrored", async () => {
   const width = 16, front = new Uint8ClampedArray(width * width * 4);
   const back = new Uint8ClampedArray(front.length), throughFront = new Uint8ClampedArray(front.length), throughBack = new Uint8ClampedArray(front.length);

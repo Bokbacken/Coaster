@@ -87,6 +87,9 @@ export interface CanvasHandle {
   copySelection(): void;
   pasteSelection(): void;
   moveSelection(direction: -1 | 1): void;
+  alignSelection(alignment: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom"): void;
+  groupSelection(): void;
+  ungroupSelection(): void;
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
   addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
@@ -97,6 +100,12 @@ export interface ObjectClipboard {
   objects: { json: string; matrix: [number, number, number, number, number, number] }[];
   token: string;
   pastes: number;
+}
+
+export interface SelectionCapabilities {
+  count: number;
+  canGroup: boolean;
+  canUngroup: boolean;
 }
 
 export interface ImageSelection {

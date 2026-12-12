@@ -6,7 +6,7 @@ import { drawingShapePoints, physicalScale, shapePoints } from "../utils/geometr
 import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
-import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, ObjectClipboard, Stamp, Tool, WordArtStyle } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, ObjectClipboard, SelectionCapabilities, Stamp, Tool, WordArtStyle } from "../utils/types";
 import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
@@ -39,7 +39,7 @@ export interface Props {
   textShadowOffsetMm: number;
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   onSingleSelectionChange?: (selected: boolean) => void;
-  onSelectionChange?: (selected: boolean) => void;
+  onSelectionChange?: (selection: SelectionCapabilities) => void;
   clipboard: RefObject<ObjectClipboard | null>;
   onClipboardChange: () => void;
   onPaste: () => void;
@@ -90,6 +90,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     copySelection: () => controllerRef.current?.copySelection(),
     pasteSelection: () => controllerRef.current?.pasteSelection(),
     moveSelection: (direction) => controllerRef.current?.moveSelection(direction),
+    alignSelection: (alignment) => controllerRef.current?.alignSelection(alignment),
+    groupSelection: () => controllerRef.current?.groupSelection(),
+    ungroupSelection: () => controllerRef.current?.ungroupSelection(),
     getProjectCanvas: () => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
       return controllerRef.current.getProjectCanvas();
@@ -165,16 +168,65 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const history: HistoryEntry[] = [{ json: JSON.stringify(c.toObject()), action: "Empty design" }];
       let historyIndex = 0;
       let imageSelectionToken = 0;
+      let throughOverlay: ColoredObject | null = null;
+      let throughOverlaySource: string | undefined;
+      let throughOverlayRequest = 0;
+      let emitSnapshot: (action: string) => void = () => {};
       const objects = () => c.getObjects().filter((object) => !object.excludeFromExport);
+      const hasThroughColor = (object: FabricObject): boolean => {
+        const colored = object as ColoredObject;
+        return !!colored.throughColor || !!colored.getObjects?.().some(hasThroughColor);
+      };
       const selectedColor = () => normalizeHex(propsRef.current.color) ?? bambuColors[0].hex.toUpperCase();
       const width = () => Math.max(1, Math.min(120, propsRef.current.brushSize || 1));
+      const syncThroughOverlay = () => {
+        const source = propsRef.current.params.doubleSided ? propsRef.current.oppositeThroughImage : undefined;
+        if (source === throughOverlaySource) return;
+        throughOverlaySource = source;
+        const request = ++throughOverlayRequest;
+        if (!source) {
+          const hadOverlay = !!throughOverlay;
+          if (throughOverlay) c.remove(throughOverlay);
+          throughOverlay = null;
+          c.requestRenderAll();
+          if (hadOverlay) emitSnapshot("Through-color preview");
+          return;
+        }
+        void fabric.FabricImage.fromURL(source, { signal: abort.signal }).then((image) => {
+          if (disposed || request !== throughOverlayRequest) return;
+          image.set({
+            left: -WORKSPACE_MARGIN,
+            top: -WORKSPACE_MARGIN,
+            originX: "left",
+            originY: "top",
+            scaleX: WORKSPACE_SIZE / image.width,
+            scaleY: WORKSPACE_SIZE / image.height,
+            flipX: true,
+            selectable: false,
+            evented: false,
+          });
+          image.excludeFromExport = true;
+          (image as ColoredObject).coasterPalette = propsRef.current.oppositeThroughColors ?? [];
+          if (throughOverlay) c.remove(throughOverlay);
+          throughOverlay = image as ColoredObject;
+          c.add(throughOverlay);
+          c.moveObjectTo(throughOverlay, 0);
+          c.requestRenderAll();
+          emitSnapshot("Through-color preview");
+        }).catch(() => {
+          if (!disposed && request === throughOverlayRequest) {
+            throughOverlaySource = undefined;
+            setError("The opposite-side through-color image could not be displayed.");
+          }
+        });
+      };
       const notifyHistory = () => propsRef.current.onHistoryChange?.(
         !locked && historyIndex > 0, !locked && historyIndex < history.length - 1,
       );
       const palette = () => {
         const colors = new Set<string>();
         const visit = (object: ColoredObject) => {
-          if (!object.visible || object.opacity === 0 || object.excludeFromExport) return;
+          if (!object.visible || object.opacity === 0 || (object.excludeFromExport && object !== throughOverlay)) return;
           // FabricImage's inherited default fill is not an actual painted color.
           if (!(object instanceof fabric.FabricImage)) {
             for (const value of [object.fill, object.strokeWidth > 0 ? object.stroke : null]) {
@@ -189,26 +241,28 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           object.getObjects?.().forEach(visit);
         };
         objects().forEach(visit);
+        if (throughOverlay) visit(throughOverlay);
         return [...colors];
       };
       const raster = () => c.toCanvasElement(1, {
         width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
         filter: (object) => !object.excludeFromExport,
       });
-      const exportRaster = (filter: (object: ColoredObject) => boolean = () => true) => c.toCanvasElement(EXPORT_SCALE, {
+      const exportRaster = (filter: (object: ColoredObject) => boolean = () => true, includeThroughOverlay = false) => c.toCanvasElement(EXPORT_SCALE, {
         width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
-        filter: (object) => !object.excludeFromExport && filter(object as ColoredObject),
+        filter: (object) => (!object.excludeFromExport || (includeThroughOverlay && object === throughOverlay)) &&
+          filter(object as ColoredObject),
       });
       const emit = (action: string) => {
         if (disposed) return;
         const through = objects().filter((object) => (object as ColoredObject).throughColor);
         propsRef.current.onChange({
-          image: exportRaster().toDataURL("image/png"),
+          image: exportRaster(() => true, true).toDataURL("image/png"),
           colors: palette(),
           ...(through.length ? {
             // The face slab uses the composited stack; the full through raster still fills the core.
-            surfaceImage: exportRaster().toDataURL("image/png"),
-            surfaceOnlyImage: exportRaster((object) => !object.throughColor).toDataURL("image/png"),
+            surfaceImage: exportRaster(() => true, true).toDataURL("image/png"),
+            surfaceOnlyImage: exportRaster((object) => !object.throughColor, true).toDataURL("image/png"),
             throughColorImage: exportRaster((object) => !!object.throughColor).toDataURL("image/png"),
             throughColorColors: [...new Set(through.flatMap((object) => (object as ColoredObject).coasterPalette ?? []))],
           } : {}),
@@ -216,6 +270,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           lastAction: action,
         });
       };
+      emitSnapshot = emit;
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
@@ -399,6 +454,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         replacement.setCoords();
       };
       const configure = () => {
+        syncThroughOverlay();
         const { tool, disabled } = propsRef.current;
         const active = propsRef.current.active !== false;
         if (configuredTool !== tool || configuredActive !== active) {
@@ -720,7 +776,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (locked || drawing || propsRef.current.disabled) return;
         const active = c.getActiveObjects();
         if (active.length !== 1 || active[0].excludeFromExport) return;
-        const stack = objects();
+        const stack = c.getObjects().filter((object) => !object.excludeFromExport || object === throughOverlay);
         const index = stack.indexOf(active[0]);
         const neighbor = stack[index + direction];
         if (index < 0 || !neighbor) return;
@@ -730,6 +786,71 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         showTextControls();
         c.requestRenderAll();
         commit(direction > 0 ? "Move layer forward" : "Move layer backward");
+      };
+      const alignSelection = (alignment: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
+        if (selected.length < 2) return;
+        c.discardActiveObject();
+        const bounds = selected.map((object) => object.getBoundingRect());
+        const left = Math.min(...bounds.map((rect) => rect.left));
+        const top = Math.min(...bounds.map((rect) => rect.top));
+        const right = Math.max(...bounds.map((rect) => rect.left + rect.width));
+        const bottom = Math.max(...bounds.map((rect) => rect.top + rect.height));
+        const horizontalTarget = alignment === "left" ? left
+          : alignment === "right" ? right
+            : (left + right) / 2;
+        const verticalTarget = alignment === "top" ? top
+          : alignment === "bottom" ? bottom
+            : (top + bottom) / 2;
+        selected.forEach((object, index) => {
+          const rect = bounds[index];
+          const dx = alignment === "left" ? horizontalTarget - rect.left
+            : alignment === "right" ? horizontalTarget - (rect.left + rect.width)
+              : alignment === "hcenter" ? horizontalTarget - (rect.left + rect.width / 2) : 0;
+          const dy = alignment === "top" ? verticalTarget - rect.top
+            : alignment === "bottom" ? verticalTarget - (rect.top + rect.height)
+              : alignment === "vcenter" ? verticalTarget - (rect.top + rect.height / 2) : 0;
+          object.set({ left: object.left + dx, top: object.top + dy });
+          object.setCoords();
+        });
+        const selection = new fabric.ActiveSelection(selected, { canvas: c });
+        c.setActiveObject(selection);
+        c.requestRenderAll();
+        commit(`Align selection ${alignment}`);
+      };
+      const groupSelection = () => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
+        if (selected.length < 2 || selected.some(hasThroughColor)) return;
+        const stack = c.getObjects();
+        const indices = selected.map((object) => stack.indexOf(object));
+        const highestIndex = Math.max(...indices);
+        const groupIndex = highestIndex - indices.filter((index) => index < highestIndex).length;
+        c.discardActiveObject();
+        c.remove(...selected);
+        const group = new fabric.Group(selected);
+        c.insertAt(groupIndex, group);
+        configure();
+        c.setActiveObject(group);
+        c.requestRenderAll();
+        commit("Group selection");
+      };
+      const ungroupSelection = () => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
+        const group = selected[0];
+        if (selected.length !== 1 || !(group instanceof fabric.Group) ||
+            (group as ColoredObject).editableText || hasThroughColor(group)) return;
+        const index = c.getObjects().indexOf(group);
+        c.discardActiveObject();
+        c.remove(group);
+        const children = group.removeAll();
+        c.insertAt(index, ...children);
+        configure();
+        c.setActiveObject(new fabric.ActiveSelection(children, { canvas: c }));
+        c.requestRenderAll();
+        commit("Ungroup selection");
       };
       const clear = () => {
         if (locked || drawing || propsRef.current.disabled) return;
@@ -1111,7 +1232,14 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const selectionChanged = () => {
         if (replacingText || replacingShape) return;
         const selected = c.getActiveObjects();
-        propsRef.current.onSelectionChange?.(selected.some((object) => !object.excludeFromExport));
+        const visibleSelected = selected.filter((object) => !object.excludeFromExport);
+        const active = c.getActiveObject() as ColoredObject | undefined;
+        propsRef.current.onSelectionChange?.({
+          count: visibleSelected.length,
+          canGroup: visibleSelected.length > 1 && !visibleSelected.some(hasThroughColor),
+          canUngroup: visibleSelected.length === 1 && active instanceof fabric.Group &&
+            !(active as ColoredObject).editableText && !hasThroughColor(active),
+        });
         imageSelectionToken = ++nextImageSelectionToken;
         const image = selected.length === 1 ? selected[0] as ColoredObject : undefined;
         if (image instanceof fabric.FabricImage && !image.excludeFromExport && isImportedImageMetadata(image as ColoredObject)) {
@@ -1123,7 +1251,6 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           }
         } else propsRef.current.onImageSelectionChange?.(null);
         propsRef.current.onSingleSelectionChange?.(selected.length === 1 && !selected[0].excludeFromExport);
-        const active = c.getActiveObject() as ColoredObject | undefined;
         if (active && handles.includes(active)) {
           draggingHandle = true;
           return;
@@ -1198,7 +1325,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.setActiveObject(selectedText);
         replacingText = false;
         propsRef.current.onSingleSelectionChange?.(true);
-        propsRef.current.onSelectionChange?.(true);
+        propsRef.current.onSelectionChange?.({ count: 1, canGroup: false, canUngroup: false });
         showTextControls();
         commit("Move text control point");
       };
@@ -1268,7 +1395,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       controllerRef.current = {
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
-        clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
+        clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection,
+        alignSelection, groupSelection, ungroupSelection, configure, finishSpline,
+        getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };
       configure();
       setReady(true);
@@ -1320,7 +1449,6 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       >
         <svg viewBox={`${-WORKSPACE_MARGIN} ${-WORKSPACE_MARGIN} ${WORKSPACE_SIZE} ${WORKSPACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
           <polygon points={outline} fill={props.params.supportColor} />
-          {props.params.doubleSided && props.oppositeThroughImage && <image href={props.oppositeThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform="translate(600 0) scale(-1 1)" />}
         </svg>
         <div ref={hostRef} className="absolute inset-0" style={{ pointerEvents: busy || props.disabled ? "none" : "auto" }} />
         <svg viewBox={`${-WORKSPACE_MARGIN} ${-WORKSPACE_MARGIN} ${WORKSPACE_SIZE} ${WORKSPACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
