@@ -6,6 +6,8 @@ export interface CoasterParams {
   height: number;
   cornerRadius: number;
   polygonSides: number;
+  polygonEqualSides: boolean;
+  compensateRounding: boolean;
   starPoints: number;
   starDepth: number;
   innerCornerRadius: number;
@@ -26,6 +28,8 @@ export const defaults: CoasterParams = {
   height: 100,
   cornerRadius: 12,
   polygonSides: 6,
+  polygonEqualSides: true,
+  compensateRounding: false,
   starPoints: 5,
   starDepth: 30,
   innerCornerRadius: 0,

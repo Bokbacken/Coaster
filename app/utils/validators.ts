@@ -1,5 +1,5 @@
 import type { CoasterParams } from "./types";
-import { footprintArea, starDepthLimits } from "./geometry.ts";
+import { footprintArea, polygonHeight, starDepthLimits } from "./geometry.ts";
 
 export function validateParams(params: CoasterParams): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
@@ -7,6 +7,7 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   const { diameter, height, totalThickness, colorDepth, layerHeight } = params;
   const dimensions = [diameter, totalThickness, colorDepth, layerHeight];
   if (typeof params.extendBase !== "boolean") errors.push("Choose whether artwork extends the base.");
+  if (typeof params.polygonEqualSides !== "boolean" || typeof params.compensateRounding !== "boolean") errors.push("Choose valid polygon and rounding options.");
   if (params.shape === "roundedRect") dimensions.push(height, params.cornerRadius);
   if (params.shape === "polygon") dimensions.push(height);
   if (params.shape === "triangle") dimensions.push(params.cornerRadius);
@@ -17,7 +18,8 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   }
   if (!["circle", "triangle", "roundedRect", "cloud", "polygon", "star"].includes(params.shape)) errors.push("Choose a supported shape.");
   if (diameter < 50 || diameter > 200) errors.push("Width / diameter must be 50–200 mm.");
-  if ((params.shape === "roundedRect" || params.shape === "polygon") && (height < 50 || height > 200)) errors.push("Height must be 50–200 mm.");
+  if (params.shape === "roundedRect" && (height < 50 || height > 200)) errors.push("Height must be 50–200 mm.");
+  if (params.shape === "polygon" && !params.polygonEqualSides && (polygonHeight(params) < 20 || polygonHeight(params) > 250)) errors.push("Polygon height must be 20–250 mm.");
   if ((params.shape === "triangle" || params.shape === "roundedRect") && (params.cornerRadius < 0 ||
       (params.shape === "roundedRect" && params.cornerRadius > Math.min(diameter, height) / 2) ||
       (params.shape === "triangle" && params.cornerRadius > diameter * Math.sqrt(3) / 6))) {
@@ -25,8 +27,8 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   }
   if (params.shape === "polygon" &&
       (!Number.isInteger(params.polygonSides) || params.polygonSides < 3 || params.polygonSides > 12 ||
-       params.outerCornerRadius < 0 || params.outerCornerRadius > Math.min(diameter, height) / 4)) {
-    errors.push("Regular polygons need 3–12 sides and a corner radius no larger than one quarter of their width.");
+       params.outerCornerRadius < 0 || params.outerCornerRadius > Math.min(diameter, params.polygonEqualSides ? polygonHeight({ ...params, outerCornerRadius: 0, compensateRounding: false }) : height) / 4)) {
+    errors.push("Polygons need 3–12 sides and a corner radius no larger than one quarter of their smaller dimension.");
   }
   const starLimits = starDepthLimits(params);
   if (params.shape === "star" &&

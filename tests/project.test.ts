@@ -130,6 +130,26 @@ test("migrates projects saved before polygon settings and accepts new parametric
   assert(parse(star).params.starDepth < 25);
 });
 
+test("persists polygon lock and compensation and preserves older outlines", () => {
+  for (const shape of ["polygon", "star"] as const) for (const polygonEqualSides of [false, true]) for (const compensateRounding of [false, true]) {
+    const input = project();
+    Object.assign(input.params, { shape, polygonEqualSides, compensateRounding, polygonSides: 3, outerCornerRadius: 4 });
+    assert.deepEqual(parse(input).params, input.params);
+  }
+  const legacy = project();
+  Object.assign(legacy.params, { shape: "polygon", polygonSides: 4, diameter: 100, height: 80 });
+  const old = legacy.params as Partial<typeof defaults>;
+  delete old.polygonEqualSides;
+  delete old.compensateRounding;
+  const loaded = parse(legacy);
+  assert.equal(loaded.params.polygonEqualSides, false);
+  assert.equal(loaded.params.compensateRounding, false);
+  assert.equal(loaded.params.height, 80);
+  for (const key of ["polygonEqualSides", "compensateRounding"]) {
+    assert.throws(() => parse({ ...project(), params: { ...defaults, [key]: "true" } }));
+  }
+});
+
 test("rejects excessive size, object count, depth and paths", () => {
   assert.throws(() => parseProject(" ".repeat(12 * 1024 * 1024 + 1)));
   assert.throws(() => validateProjectCanvas({ objects: Array.from({ length: 501 }, () => ({ type: "Rect" })) }));

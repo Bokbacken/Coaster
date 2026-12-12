@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import ManifoldModule from "manifold-3d";
-import { footprintArea, meshFromRaster, physicalScale, shapePoints, starDepthLimits } from "../app/utils/geometry.ts";
+import { footprintArea, meshFromRaster, physicalScale, polygonHeight, polygonWithHeight, roundingIsLimited, shapePoints, starDepthLimits, unlockedPolygon } from "../app/utils/geometry.ts";
+import { generateCoaster3MF } from "../app/utils/generate3mf.ts";
+import JSZip from "jszip";
 import { validateParams } from "../app/utils/validators.ts";
 import { defaults, type ColorMesh, type CoasterParams } from "../app/utils/types.ts";
 import { DESIGN_SIZE, WORKSPACE_SIZE } from "../app/utils/canvasSize.ts";
@@ -313,7 +315,7 @@ test("rounded star corners follow convexity in both depth directions without cro
 
 test("polygon dimensions and axis-aligned square agree with exported solid", async () => {
   for (const [width, height] of [[100, 80], [80, 120]]) {
-    const settings = { ...defaults, shape: "polygon" as const, polygonSides: 4, diameter: width, height,
+    const settings = { ...defaults, shape: "polygon" as const, polygonSides: 4, polygonEqualSides: false, diameter: width, height,
       outerCornerRadius: 0, extendBase: false };
     const points = shapePoints(settings);
     const x = points.map(([x]) => x), y = points.map(([, y]) => y);
@@ -325,6 +327,157 @@ test("polygon dimensions and axis-aligned square agree with exported solid", asy
     const solid = toSolid(mesh);
     try { assert(Math.abs(solid.volume() - footprintArea(settings) * settings.totalThickness) < 0.02); }
     finally { solid.delete(); }
+  }
+});
+
+function dimensions(settings: CoasterParams) {
+  const points = shapePoints(settings), scale = physicalScale(settings) / DESIGN_SIZE;
+  const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
+  return [(Math.max(...xs) - Math.min(...xs)) * scale, (Math.max(...ys) - Math.min(...ys)) * scale];
+}
+
+test("locked polygons have equal sides and derived height for every side count", () => {
+  for (let count = 3; count <= 12; count++) {
+    const settings = { ...defaults, shape: "polygon" as const, polygonSides: count };
+    const points = shapePoints(settings);
+    const lengths = points.map(([x, y], i) => Math.hypot(x - points[(i + 1) % count][0], y - points[(i + 1) % count][1]));
+    assert(Math.max(...lengths) - Math.min(...lengths) < 2e-6);
+    const [width, height] = dimensions(settings);
+    assert(Math.abs(width - 100) < 1e-5);
+    assert(Math.abs(height - polygonHeight(settings)) < 1e-5);
+    if (count === 3) assert(Math.abs(height - 50 * Math.sqrt(3)) < 1e-5);
+    if (count === 4) assert(Math.abs(height - 100) < 1e-5);
+  }
+});
+
+test("width compensation uses physical radii for polygons and stars", () => {
+  for (let count = 3; count <= 12; count++) {
+    for (const shape of ["polygon", "star"] as const) {
+      for (const radius of [0, 3, 20]) {
+        const settings = { ...defaults, shape, polygonSides: count, starPoints: count,
+          starDepth: 10, outerCornerRadius: radius, innerCornerRadius: 2, compensateRounding: true };
+        const target = shape === "polygon" ? 100 : dimensions({ ...settings, outerCornerRadius: 0, innerCornerRadius: 0, compensateRounding: false })[0];
+        assert(Math.abs(dimensions(settings)[0] - target) < 1e-4, `${shape} ${count} radius ${radius}`);
+        assert(shapePoints(settings).every(([x, y]) => x >= -1e-5 && x <= 600.00001 && y >= -1e-5 && y <= 600.00001));
+      }
+    }
+  }
+  const polygon = { ...defaults, shape: "polygon" as const, polygonSides: 3, outerCornerRadius: 5 };
+  assert(dimensions(polygon)[0] < 100);
+  const compensated = { ...polygon, compensateRounding: true };
+  assert(Math.abs(dimensions(compensated)[1] - polygonHeight(compensated)) < 1e-5);
+  const square = { ...compensated, polygonSides: 4, polygonEqualSides: false, height: 80 };
+  assert(Math.abs(dimensions(square)[0] - 100) < 1e-5);
+  assert(Math.abs(dimensions(square)[1] - 80) < 1e-5);
+  const points = shapePoints(compensated);
+  const [a, b, c] = points.slice(0, 3);
+  const ab = Math.hypot(a[0] - b[0], a[1] - b[1]), bc = Math.hypot(b[0] - c[0], b[1] - c[1]), ca = Math.hypot(c[0] - a[0], c[1] - a[1]);
+  const cross = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  assert(Math.abs(ab * bc * ca / (2 * cross) * physicalScale(compensated) / DESIGN_SIZE - 5) < 1e-4);
+  assert(roundingIsLimited({ ...defaults, shape: "star", starDepth: 30, outerCornerRadius: 25, innerCornerRadius: 25 }));
+  assert(!roundingIsLimited({ ...defaults, shape: "star", starDepth: 20, outerCornerRadius: 8, innerCornerRadius: 0, compensateRounding: true }));
+});
+
+test("star compensation preserves sharp stars, point depth and independent corner radii", () => {
+  for (let count = 3; count <= 12; count++) {
+    const star = { ...defaults, shape: "star" as const, starPoints: count, starDepth: 10 };
+    assert.deepEqual(shapePoints(star), shapePoints({ ...star, compensateRounding: true }));
+    const rounded = { ...star, compensateRounding: true, outerCornerRadius: 2, innerCornerRadius: 1 };
+    assert.notDeepEqual(shapePoints(rounded), shapePoints({ ...rounded, innerCornerRadius: 0 }));
+    assert.notDeepEqual(shapePoints(rounded), shapePoints({ ...rounded, outerCornerRadius: 0 }));
+    const sharp = { ...rounded, outerCornerRadius: 0, innerCornerRadius: 0 };
+    // The compensated sharp tips have the same size when the radii are zero.
+    const [a, middle, b] = shapePoints(sharp);
+    const cross = (b[0] - a[0]) * (middle[1] - a[1]) - (b[1] - a[1]) * (middle[0] - a[0]);
+    assert(Math.abs(cross / Math.hypot(b[0] - a[0], b[1] - a[1]) * physicalScale(sharp) / DESIGN_SIZE - 10) < 1e-5);
+  }
+  const settings = { ...defaults, shape: "star" as const, starPoints: 5, starDepth: 20,
+    compensateRounding: true, outerCornerRadius: 2, innerCornerRadius: 1 };
+  const points = shapePoints(settings), chunk = Math.ceil(128 / 10) + 1;
+  const radius = (i: number) => {
+    const [a, b, c] = points.slice(i * chunk, i * chunk + 3);
+    const ab = Math.hypot(a[0] - b[0], a[1] - b[1]), bc = Math.hypot(b[0] - c[0], b[1] - c[1]), ca = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    const cross = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    return ab * bc * ca / (2 * cross) * physicalScale(settings) / DESIGN_SIZE;
+  };
+  assert(Math.abs(radius(0) - 2) < 1e-4);
+  assert(Math.abs(radius(1) - 1) < 1e-4);
+  const lines = Array.from({ length: 10 }, (_, i) => [points[i * chunk + chunk - 1], points[((i + 1) % 10) * chunk]]);
+  const intersection = (i: number) => {
+    const [[x1, y1], [x2, y2]] = lines[(i + 9) % 10], [[x3, y3], [x4, y4]] = lines[i];
+    const det = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+    const a = x1 * y2 - y1 * x2, b = x3 * y4 - y3 * x4;
+    return [(a * (x3 - x4) - (x1 - x2) * b) / det, (a * (y3 - y4) - (y1 - y2) * b) / det];
+  };
+  const [a, middle, b] = [intersection(0), intersection(1), intersection(2)];
+  const cross = (b[0] - a[0]) * (middle[1] - a[1]) - (b[1] - a[1]) * (middle[0] - a[0]);
+  assert(Math.abs(cross / Math.hypot(b[0] - a[0], b[1] - a[1]) * physicalScale(settings) / DESIGN_SIZE - 20) < 1e-4);
+});
+
+test("unlock preserves the rounded geometry and height remains independently editable", () => {
+  for (let count = 3; count <= 12; count++) for (const compensateRounding of [false, true]) {
+    const locked = { ...defaults, shape: "polygon" as const, polygonSides: count, outerCornerRadius: 8, compensateRounding };
+    const unlocked = unlockedPolygon(locked);
+    assert(Math.abs(polygonHeight(locked) - polygonHeight(unlocked)) < 1e-6);
+    assert.deepEqual(shapePoints(locked), shapePoints(unlocked));
+    const resized = polygonWithHeight(unlocked, 90);
+    assert(Math.abs(polygonHeight(resized) - 90) < 1e-4);
+    if (compensateRounding) assert(Math.abs(dimensions(resized)[0] - 100) < 1e-4);
+  }
+});
+
+test("polygon outlines stay centered when compensation is toggled or sides are unlocked", () => {
+  for (let count = 3; count <= 12; count++) for (const polygonEqualSides of [true, false]) {
+    const base = { ...defaults, shape: "polygon" as const, polygonSides: count,
+      polygonEqualSides, height: 85, outerCornerRadius: 8 };
+    for (const compensateRounding of [false, true, false]) {
+      const settings = { ...base, compensateRounding };
+      for (const candidate of polygonEqualSides ? [settings, unlockedPolygon(settings)] : [settings]) {
+        const points = shapePoints(candidate);
+        for (const axis of [0, 1]) {
+          const coords = points.map((point) => point[axis]);
+          assert(Math.abs((Math.min(...coords) + Math.max(...coords)) / 2 - 300) < 1e-5);
+        }
+      }
+    }
+  }
+});
+
+test("compensated polygon and star dimensions survive manifold and 3MF export", async () => {
+  for (const settings of [
+    { ...defaults, shape: "polygon" as const, polygonSides: 3, outerCornerRadius: 8, compensateRounding: true, extendBase: false },
+    { ...defaults, shape: "star" as const, starPoints: 5, starDepth: 20, innerCornerRadius: 2, outerCornerRadius: 3, compensateRounding: true, extendBase: false },
+  ]) {
+    const [mesh] = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], settings, manifold);
+    const solid = toSolid(mesh);
+    try { assert(Math.abs(solid.volume() - footprintArea(settings) * settings.totalThickness) < 0.03); }
+    finally { solid.delete(); }
+    const blob = await generateCoaster3MF([mesh], settings);
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const xml = await zip.file("3D/3dmodel.model")!.async("string");
+    const xs = [...xml.matchAll(/<vertex x="([^"]+)"/g)].map((match) => Number(match[1]));
+    assert(xs.length > 0);
+    const expected = settings.shape === "polygon" ? 100 : dimensions({ ...settings, outerCornerRadius: 0, innerCornerRadius: 0, compensateRounding: false })[0];
+    assert(Math.abs(Math.max(...xs) - Math.min(...xs) - expected) < 1e-3);
+  }
+});
+
+test("polygon preview dimensions match manifold and 3MF across sides and toggles", async () => {
+  for (let count = 3; count <= 12; count++) for (const polygonEqualSides of [false, true]) for (const compensateRounding of [false, true]) {
+    const settings = { ...defaults, shape: "polygon" as const, polygonSides: count, polygonEqualSides,
+      compensateRounding, height: 75, outerCornerRadius: [0, 5, 15][count % 3], extendBase: false };
+    const [width, height] = dimensions(settings);
+    if (compensateRounding) assert(Math.abs(width - settings.diameter) < 1e-4);
+    const [mesh] = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], settings, manifold);
+    const solid = toSolid(mesh);
+    try { assert(Math.abs(solid.volume() - footprintArea(settings) * settings.totalThickness) < 0.03); }
+    finally { solid.delete(); }
+    const blob = await generateCoaster3MF([mesh], settings);
+    const xml = await (await JSZip.loadAsync(await blob.arrayBuffer())).file("3D/3dmodel.model")!.async("string");
+    const vertices = [...xml.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)];
+    const xs = vertices.map((match) => Number(match[1])), ys = vertices.map((match) => Number(match[2]));
+    assert(Math.abs(Math.max(...xs) - Math.min(...xs) - width) < 1e-3);
+    assert(Math.abs(Math.max(...ys) - Math.min(...ys) - height) < 1e-3);
   }
 });
 

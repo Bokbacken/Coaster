@@ -32,9 +32,11 @@ const paramKeys = new Set([
   "shape", "diameter", "height", "cornerRadius", "extendBase", "totalThickness", "colorDepth", "layerHeight",
   "doubleSided", "mirrorImage", "supportColor", "coreColor", "polygonSides", "starPoints", "starDepth",
   "innerCornerRadius", "outerCornerRadius",
+  "polygonEqualSides", "compensateRounding",
 ]);
 const polygonParamKeys = new Set(["polygonSides", "starPoints", "starDepth", "innerCornerRadius", "outerCornerRadius"]);
-const previousParamKeys = new Set([...paramKeys].filter((key) => !polygonParamKeys.has(key)));
+const newParamKeys = new Set(["polygonEqualSides", "compensateRounding"]);
+const previousParamKeys = new Set([...paramKeys].filter((key) => !polygonParamKeys.has(key) && !newParamKeys.has(key)));
 const noCoreColorParamKeys = new Set([...previousParamKeys].filter((key) => key !== "coreColor"));
 const legacyParamKeys = new Set([...previousParamKeys].filter((key) =>
   key !== "cornerRadius" && key !== "extendBase" && key !== "coreColor"));
@@ -189,6 +191,9 @@ export function parseProject(text: string): ProjectFile {
   if (value.version !== 1 || !record(value.params)) fail();
   const rawParams = value.params;
   keys(rawParams, paramKeys);
+  for (const key of newParamKeys) {
+    if (rawParams[key] !== undefined && typeof rawParams[key] !== "boolean") fail();
+  }
   for (const key of polygonParamKeys) {
     const field = rawParams[key];
     if (field !== undefined && (typeof field !== "number" || !Number.isFinite(field) || (key !== "starDepth" && field < 0) || Math.abs(field) > 10000)) fail();
@@ -197,7 +202,7 @@ export function parseProject(text: string): ProjectFile {
     const field = rawParams[key];
     if (field !== undefined && (typeof field !== "number" || !Number.isInteger(field) || field < 3 || field > 12)) fail();
   }
-  const previousParams = Object.fromEntries(Object.entries(rawParams).filter(([key]) => !polygonParamKeys.has(key)));
+  const previousParams = Object.fromEntries(Object.entries(rawParams).filter(([key]) => !polygonParamKeys.has(key) && !newParamKeys.has(key)));
   const isLegacy = Object.keys(previousParams).length === legacyParamKeys.size &&
     Object.keys(previousParams).every((key) => legacyParamKeys.has(key));
   const missingCoreColor = !isLegacy && Object.keys(previousParams).length === noCoreColorParamKeys.size &&
@@ -215,6 +220,8 @@ export function parseProject(text: string): ProjectFile {
   const params = {
     ...defaults,
     ...rawParams,
+    polygonEqualSides: rawParams.polygonEqualSides ?? (rawParams.shape === "polygon" ? false : defaults.polygonEqualSides),
+    compensateRounding: rawParams.compensateRounding ?? false,
     cornerRadius: isLegacy
       ? rawParams.shape === "roundedRect" ? 0.15 * Math.min(rawParams.diameter as number, rawParams.height as number) : 0
       : rawParams.cornerRadius,

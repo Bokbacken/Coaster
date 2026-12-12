@@ -8,8 +8,15 @@ const stablePoints = (points: Point[]): Point[] =>
 
 /** Physical size represented by the 600-unit design canvas, in millimetres. */
 export function physicalScale(params: CoasterParams): number {
-  return params.shape === "polygon" || params.shape === "roundedRect"
-    ? Math.max(params.diameter, params.height) : params.diameter;
+  if (params.shape === "polygon") {
+    const height = params.polygonEqualSides ? unlockedPolygon(params).height : params.height;
+    return Math.max(params.diameter, height);
+  }
+  if (params.shape === "star" && params.compensateRounding) {
+    const bounds = pointBounds(parametricOutline(params, 128));
+    return Math.max(params.diameter, 2 * Math.max(Math.abs(bounds.minX), Math.abs(bounds.maxX), Math.abs(bounds.minY), Math.abs(bounds.maxY)));
+  }
+  return params.shape === "roundedRect" ? Math.max(params.diameter, params.height) : params.diameter;
 }
 
 /** Keep star valleys away from the centre and all vertices within the outer circumcircle. */
@@ -20,7 +27,7 @@ export function starDepthLimits(params: CoasterParams): { min: number; max: numb
   return { min: chord - radius, max: chord - 0.1 };
 }
 
-function roundedPolygon(vertices: Point[], radii: number | number[], segments: number): Point[] {
+function roundedPolygon(vertices: Point[], radii: number | number[], segments: number, onLimited?: () => void, shareEdges = false): Point[] {
   const radiusAt = (index: number) => Array.isArray(radii) ? radii[index] ?? 0 : radii;
   if (vertices.every((_, index) => radiusAt(index) <= 0)) return vertices;
   const signedArea = vertices.reduce((sum, [x, y], i) => {
@@ -30,6 +37,14 @@ function roundedPolygon(vertices: Point[], radii: number | number[], segments: n
   const direction = Math.sign(signedArea) || 1;
   const points: Point[] = [];
   const steps = Math.max(3, Math.ceil(segments / vertices.length));
+  const requested = vertices.map(([x, y], i) => {
+    const [px, py] = vertices[(i + vertices.length - 1) % vertices.length];
+    const [nx, ny] = vertices[(i + 1) % vertices.length];
+    const a = Math.hypot(px - x, py - y), b = Math.hypot(nx - x, ny - y);
+    const cosine = ((px - x) * (nx - x) + (py - y) * (ny - y)) / (a * b);
+    const angle = Math.acos(Math.max(-1, Math.min(1, cosine)));
+    return angle > 1e-6 && Math.abs(Math.PI - angle) >= 1e-6 ? Math.max(0, radiusAt(i)) / Math.tan(angle / 2) : 0;
+  });
   vertices.forEach(([x, y], i) => {
     const [px, py] = vertices[(i + vertices.length - 1) % vertices.length];
     const [nx, ny] = vertices[(i + 1) % vertices.length];
@@ -42,8 +57,13 @@ function roundedPolygon(vertices: Point[], radii: number | number[], segments: n
       points.push([x, y]);
       return;
     }
-    const tangent = Math.min(radius / Math.tan(angle / 2), prevLength / 2, nextLength / 2);
+    const wanted = requested[i];
+    const tangent = shareEdges
+      ? wanted * Math.min(1, prevLength / (wanted + requested[(i + vertices.length - 1) % vertices.length] || 1),
+        nextLength / (wanted + requested[(i + 1) % vertices.length] || 1))
+      : Math.min(wanted, prevLength / 2, nextLength / 2);
     const actualRadius = tangent * Math.tan(angle / 2);
+    if (actualRadius < radius - 1e-8) onLimited?.();
     const turn = (x - px) * (ny - y) - (y - py) * (nx - x);
     const convex = turn * direction > 0;
     const bisectorLength = Math.hypot(ux + vx, uy + vy);
@@ -67,14 +87,109 @@ function roundedPolygon(vertices: Point[], radii: number | number[], segments: n
   return points;
 }
 
+function pointBounds(points: Point[]) {
+  const xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY };
+}
+
+function polygonUnit(count: number): Point[] {
+  const rotation = count === 4 ? -Math.PI / 4 : -Math.PI / 2;
+  return Array.from({ length: count }, (_, i) => {
+    const angle = rotation + i * 2 * Math.PI / count;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+}
+
+/** Polygon/star outline in millimetres. Compensation changes the sharp outline, not the radii or star depth. */
+function parametricOutline(params: CoasterParams, segments: number, onSize?: (size: number) => void, onLimited?: () => void): Point[] {
+  const polygon = params.shape === "polygon";
+  const count = Math.max(3, Math.min(12, Math.round((polygon ? params.polygonSides : params.starPoints) || 3)));
+  const unit = polygonUnit(count);
+  const unitBounds = pointBounds(unit);
+  const outerRadius = Number.isFinite(params.outerCornerRadius) ? Math.max(0, params.outerCornerRadius) : 0;
+  const innerRadius = Number.isFinite(params.innerCornerRadius) ? Math.max(0, params.innerCornerRadius) : 0;
+  const make = (size: number, rounded = true, report?: () => void): Point[] => {
+    if (polygon) {
+      const height = params.polygonEqualSides ? size * unitBounds.height / unitBounds.width : params.height;
+      const vertices: Point[] = unit.map(([x, y]) => [
+        ((x - unitBounds.minX) / unitBounds.width - 0.5) * size,
+        ((y - unitBounds.minY) / unitBounds.height - 0.5) * height,
+      ]);
+      return roundedPolygon(vertices, rounded ? outerRadius : 0, segments, report, params.compensateRounding);
+    }
+    const limits = starDepthLimits(params);
+    const depth = Math.max(limits.min, Math.min(limits.max, params.starDepth || 0));
+    const outer = size / 2;
+    const inner = outer * Math.cos(Math.PI / count) - depth;
+    const vertices: Point[] = [], radii: number[] = [];
+    const vertexCount = depth === 0 ? count : count * 2;
+    const rotation = count === 4 ? -Math.PI / 4 : -Math.PI / 2;
+    for (let i = 0; i < vertexCount; i++) {
+      const isOuter = depth === 0 || i % 2 === 0;
+      const r = isOuter ? outer : inner;
+      const angle = rotation + i * 2 * Math.PI / vertexCount;
+      vertices.push([r * Math.cos(angle), r * Math.sin(angle)]);
+      radii.push(rounded ? (isOuter ? outerRadius : innerRadius) : 0);
+    }
+    return roundedPolygon(vertices, radii, segments, report, params.compensateRounding);
+  };
+  if (!params.compensateRounding || !Number.isFinite(params.diameter) || params.diameter <= 0) {
+    onSize?.(params.diameter);
+    return make(params.diameter, true, onLimited);
+  }
+  const targetWidth = polygon ? params.diameter : pointBounds(make(params.diameter, false)).width;
+  // Solve against the same tessellated outline used by preview and export.
+  let low = params.diameter, high = params.diameter;
+  while (pointBounds(make(high)).width < targetWidth && high < params.diameter * 16) high *= 2;
+  for (let i = 0; i < 36; i++) {
+    const mid = (low + high) / 2;
+    if (pointBounds(make(mid)).width < targetWidth) low = mid;
+    else high = mid;
+  }
+  onSize?.(high);
+  return make(high, true, onLimited);
+}
+
+/** Effective rounded height in millimetres. */
+export function polygonHeight(params: CoasterParams): number {
+  return pointBounds(parametricOutline({ ...params, shape: "polygon" }, 128)).height;
+}
+
+/** Preserve the exact sharp geometry when switching a regular polygon to independent dimensions. */
+export function unlockedPolygon(params: CoasterParams): CoasterParams {
+  let size = params.diameter;
+  parametricOutline(params, 128, (value) => { size = value; });
+  const count = Math.max(3, Math.min(12, Math.round(params.polygonSides || 3)));
+  const bounds = pointBounds(polygonUnit(count));
+  return { ...params, polygonEqualSides: false, height: size * bounds.height / bounds.width };
+}
+
+/** Set the independent polygon height using the finished, rounded outline. */
+export function polygonWithHeight(params: CoasterParams, target: number): CoasterParams {
+  if (!Number.isFinite(target) || target <= 0) return { ...params, height: target };
+  let low = 0.001, high = Math.max(target * 2, params.height * 2, 1);
+  for (let i = 0; i < 30; i++) {
+    const height = (low + high) / 2;
+    if (polygonHeight({ ...params, height }) < target) low = height;
+    else high = height;
+  }
+  return { ...params, height: (low + high) / 2 };
+}
+
+export function roundingIsLimited(params: CoasterParams): boolean {
+  let limited = false;
+  parametricOutline(params, 128, undefined, () => { limited = true; });
+  return limited;
+}
+
 /** Outline in the same 600 × 600 coordinate system as the design canvas. */
 export function shapePoints(params: CoasterParams, segments = 128): Point[] {
   const n = Number.isFinite(segments) ? Math.min(4096, Math.max(12, Math.floor(segments))) : 128;
   const points: Point[] = [];
   const scale = DESIGN_SIZE / physicalScale(params);
   const radius = Number.isFinite(params.cornerRadius) ? Math.max(0, params.cornerRadius) * scale : 0;
-  const outerRadius = Number.isFinite(params.outerCornerRadius) ? Math.max(0, params.outerCornerRadius) * scale : 0;
-  const innerRadius = Number.isFinite(params.innerCornerRadius) ? Math.max(0, params.innerCornerRadius) * scale : 0;
   if (params.shape === "triangle") {
     const h = 300 * Math.sqrt(3);
     return stablePoints(roundedPolygon([[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]], radius, n));
@@ -86,39 +201,15 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
       [300 - w / 2, 300 + h / 2], [300 - w / 2, 300 - h / 2]], r, n));
   }
   if (params.shape === "polygon") {
-    const count = Math.max(3, Math.min(12, Math.round(params.polygonSides || 3)));
-    const rotation = count === 4 ? -Math.PI / 4 : -Math.PI / 2;
-    const unit: Point[] = Array.from({ length: count }, (_, i) => {
-      const angle = rotation + i * 2 * Math.PI / count;
-      return [Math.cos(angle), Math.sin(angle)];
-    });
-    const xs = unit.map(([x]) => x), ys = unit.map(([, y]) => y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minY = Math.min(...ys), maxY = Math.max(...ys);
-    const vertices: Point[] = unit.map(([x, y]) => [
-      300 + ((x - minX) / (maxX - minX) - 0.5) * params.diameter * scale,
-      300 + ((y - minY) / (maxY - minY) - 0.5) * params.height * scale,
-    ]);
-    return stablePoints(roundedPolygon(vertices, outerRadius, n));
+    const outline = parametricOutline(params, n);
+    const bounds = pointBounds(outline);
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    return stablePoints(outline.map(([x, y]) => [300 + (x - cx) * scale, 300 + (y - cy) * scale]));
   }
   if (params.shape === "star") {
-    const tips = Math.max(3, Math.min(12, Math.round(params.starPoints || 3)));
-    const limits = starDepthLimits(params);
-    const depth = Math.max(limits.min, Math.min(limits.max, params.starDepth || 0));
-    const outer = params.diameter * scale / 2;
-    const inner = outer * Math.cos(Math.PI / tips) - depth * scale;
-    const vertices: Point[] = [];
-    const radii: number[] = [];
-    const count = depth === 0 ? tips : tips * 2;
-    const rotation = tips === 4 ? -Math.PI / 4 : -Math.PI / 2;
-    for (let i = 0; i < count; i++) {
-      const isOuter = depth === 0 || i % 2 === 0;
-      const r = isOuter ? outer : inner;
-      const angle = rotation + i * 2 * Math.PI / count;
-      vertices.push([300 + r * Math.cos(angle), 300 + r * Math.sin(angle)]);
-      radii.push(isOuter ? outerRadius : innerRadius);
-    }
-    return stablePoints(roundedPolygon(vertices, radii, n));
+    const outline = parametricOutline(params, n);
+    return stablePoints(outline.map(([x, y]) => [300 + x * scale, 300 + y * scale]));
   }
   for (let i = 0; i < n; i++) {
     const a = 2 * Math.PI * i / n;
