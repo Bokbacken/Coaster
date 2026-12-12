@@ -6,7 +6,7 @@ import { shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
-import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool, WordArtStyle } from "../utils/types";
 import { layoutGlyphs, upperEdgePath } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
@@ -21,6 +21,7 @@ export interface Props {
   textValue: string;
   textSizeMm: number;
   textFont: FontChoice;
+  wordArtStyle: WordArtStyle;
   curvedText: boolean;
   textInsetMm: number;
   disabled?: boolean;
@@ -496,11 +497,20 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             settings.params.shape === "roundedRect" ? settings.params.height : settings.params.diameter) / SIZE;
           const fontSize = settings.textSizeMm / mmPerPixel;
           const fill = selectedColor();
+          const bold = settings.wordArtStyle === "bold" || settings.wordArtStyle === "boldOutline";
+          const outlined = settings.wordArtStyle === "outline" || settings.wordArtStyle === "boldOutline";
+          const textStyle = {
+            fontWeight: bold ? "bold" as const : "normal" as const,
+            fill: outlined ? null : fill,
+            stroke: outlined ? fill : null,
+            strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
+            strokeLineJoin: "round" as const,
+          };
           let object: FabricObject;
           if (settings.curvedText) {
             const characters = Array.from(value.replace(/\s+/g, " "));
             const glyphs = characters.map((character) => new fabric.Text(character, {
-              fontSize, fontFamily: settings.textFont, fill,
+              fontSize, fontFamily: settings.textFont, ...textStyle,
               originX: "center", originY: "center",
             }));
             const layout = layoutGlyphs(
@@ -526,7 +536,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
               width: Math.max(1, Math.min(420, WORKSPACE_SIZE - (point.x + WORKSPACE_MARGIN))),
               fontSize,
               fontFamily: settings.textFont,
-              fill,
+              ...textStyle,
               splitByGrapheme: true,
             });
           }

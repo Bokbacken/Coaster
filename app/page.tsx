@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import MenuBar from "./components/MenuBar";
 import ToolBar from "./components/ToolBar";
-import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool } from "./utils/types";
+import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type Tool, type WordArtStyle } from "./utils/types";
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
@@ -26,6 +26,7 @@ export default function Home() {
   const [textValue, setTextValue] = useState("Coaster Studio");
   const [textSizeMm, setTextSizeMm] = useState(5);
   const [textFont, setTextFont] = useState<FontChoice>("Arial");
+  const [wordArtStyle, setWordArtStyle] = useState<WordArtStyle>("classic");
   const [curvedText, setCurvedText] = useState(false);
   const [textInsetMm, setTextInsetMm] = useState(4);
   const [snapshot, setSnapshot] = useState<DesignSnapshot | null>(null);
@@ -88,6 +89,10 @@ export default function Home() {
         <textarea id="design-text" rows={1} maxLength={80} value={textValue} onChange={(event) => setTextValue(event.target.value)} placeholder="Write something…" />
         <label htmlFor="text-font">Typeface</label>
         <select id="text-font" value={textFont} onChange={(event) => setTextFont(event.target.value as FontChoice)}><option>Arial</option><option>Georgia</option><option>monospace</option></select>
+        <label htmlFor="wordart-style">Text style</label>
+        <select id="wordart-style" value={wordArtStyle} onChange={(event) => setWordArtStyle(event.target.value as WordArtStyle)} aria-label="WordArt style">
+          <option value="classic">Classic</option><option value="bold">Bold</option><option value="outline">Outline</option><option value="boldOutline">Bold outline</option>
+        </select>
         <label htmlFor="text-size">Size</label>
         <input id="text-size" type="number" min={2} max={20} step={0.5} value={textSizeMm} onChange={(event) => setTextSizeMm(Number(event.target.value))} /><span>mm</span>
         <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => setCurvedText(event.target.checked)} /><span>Follow coaster top edge</span></label>
@@ -137,7 +142,7 @@ export default function Home() {
             </div>
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
-            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
+            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>

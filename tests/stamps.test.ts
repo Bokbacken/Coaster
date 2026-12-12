@@ -5,13 +5,13 @@ import { createStampObject, minimumStampSize, stampGraphics, stampIds } from "..
 import { validateProjectCanvas } from "../app/utils/project.ts";
 
 const fabric = { Group, Path };
-const trackIds = ["dogPaw", "catPaw", "rabbitPaw", "moosePaw"] as const;
+const trackIds = ["dogPaw", "catPaw", "chickenPaw", "moosePaw"] as const;
 
 test("animal tracks are individually designed and do not share a generic silhouette", () => {
   const paths = trackIds.map((id) => stampGraphics[id].layers[0].path);
   assert.equal(new Set(paths).size, trackIds.length);
   assert.deepEqual(trackIds.map((id) => stampGraphics[id].label), [
-    "Dog paw", "Cat paw", "Rabbit paw", "Moose track",
+    "Dog paw", "Cat paw", "Chicken track", "Moose track",
   ]);
 });
 

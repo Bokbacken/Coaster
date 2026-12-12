@@ -12,7 +12,7 @@ export interface StampGraphic {
 
 export const stampIds = [
   "heart", "star", "diamond", "grid2x2", "flower", "club", "spade",
-  "dogPaw", "catPaw", "rabbitPaw", "moosePaw",
+  "dogPaw", "catPaw", "chickenPaw", "moosePaw",
 ] as const satisfies readonly Stamp[];
 
 const mono = (path: string): StampLayer[] => [{ path }];
@@ -83,14 +83,14 @@ export const stampGraphics: Record<Stamp, StampGraphic> = {
       "M 25 62 C 26 49 37 41 50 42 C 63 43 74 51 75 64 C 76 78 66 87 51 88 C 36 89 24 77 25 62 Z",
     ),
   },
-  rabbitPaw: {
-    label: "Rabbit paw",
+  chickenPaw: {
+    label: "Chicken track",
     layers: mono(
-      "M 19 42 C 13 31 14 10 21 7 C 29 4 34 23 32 38 C 31 46 23 49 19 42 Z " +
-      "M 40 34 C 35 22 38 4 46 3 C 54 2 58 20 55 34 C 53 44 44 44 40 34 Z " +
-      "M 64 37 C 61 22 66 7 74 8 C 82 9 83 28 78 41 C 75 49 66 47 64 37 Z " +
-      "M 84 48 C 82 39 87 29 94 31 C 102 34 102 44 97 51 C 92 57 85 55 84 48 Z " +
-      "M 30 66 C 31 52 41 46 53 47 C 67 48 76 57 75 70 C 74 84 63 91 51 91 C 37 91 29 81 30 66 Z",
+      "M 34 48 C 28 39 17 27 11 31 C 5 35 14 49 24 56 C 29 60 35 56 36 51 Z " +
+      "M 45 42 C 42 30 42 13 50 9 C 58 13 58 30 55 42 C 53 48 47 48 45 42 Z " +
+      "M 64 49 C 63 37 72 23 79 26 C 87 30 79 46 70 54 C 66 58 62 54 64 49 Z " +
+      "M 31 61 C 35 51 44 46 52 47 C 61 47 67 55 67 65 C 67 77 57 83 47 81 C 36 80 28 72 31 61 Z " +
+      "M 36 75 C 29 82 19 89 17 96 C 27 95 39 88 43 80 Z",
     ),
   },
   moosePaw: {
