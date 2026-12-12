@@ -23,6 +23,7 @@ export default function Home() {
   const [color, setColor] = useState("#DC2626");
   const [brushSize, setBrushSize] = useState(12);
   const [drawingShape, setDrawingShape] = useState<DrawingShapeSettings>({ shape: "polygon", polygonSides: 6, polygonEqualSides: true, compensateRounding: false, starPoints: 5, starDepth: 0, innerCornerRadius: 0, outerCornerRadius: 0 });
+  const [drawingShapeSelected, setDrawingShapeSelected] = useState(false);
   const [stamp, setStamp] = useState<Stamp>("heart");
   const [stampSize, setStampSize] = useState(100);
   const [textValue, setTextValue] = useState("Coaster Studio");
@@ -78,6 +79,13 @@ export default function Home() {
     setTextShadowOffsetMm(settings.textShadowOffsetMm);
     setColor(settings.color);
     setCurvedText(false);
+  }, []);
+  const handleDrawingShapeSelectionChange = useCallback((selection: { settings: DrawingShapeSettings; color: string } | null) => {
+    setDrawingShapeSelected(selection !== null);
+    if (selection) {
+      setDrawingShape(selection.settings);
+      setColor(selection.color);
+    }
   }, []);
 
   return (
@@ -175,7 +183,7 @@ export default function Home() {
               <input id="brush-size" type="range" min="2" max="60" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
             </div>
             <div className="control-section">
-              <h3>Polygon / star drawing</h3>
+              <h3>{drawingShapeSelected ? "Editing selected polygon / star" : "Polygon / star drawing"}</h3>
               <label className="number-control">Shape<select aria-label="Drawing shape" value={drawingShape.shape} onChange={(event) => setDrawingShape({ ...drawingShape, shape: event.target.value as "polygon" | "star" })}><option value="polygon">Polygon</option><option value="star">Star</option></select></label>
               <label className="number-control">{drawingShape.shape === "polygon" ? "Sides" : "Points"}<select aria-label={drawingShape.shape === "polygon" ? "Drawing sides" : "Drawing points"} value={drawingShape.shape === "polygon" ? drawingShape.polygonSides : drawingShape.starPoints} onChange={(event) => setDrawingShape({ ...drawingShape, [drawingShape.shape === "polygon" ? "polygonSides" : "starPoints"]: Number(event.target.value) })}>{Array.from({ length: 10 }, (_, i) => <option key={i + 3} value={i + 3}>{i + 3}</option>)}</select></label>
               {drawingShape.shape === "polygon" && <label className="text-toggle"><input type="checkbox" checked={drawingShape.polygonEqualSides} onChange={(event) => setDrawingShape({ ...drawingShape, polygonEqualSides: event.target.checked })} /> Equal-length sides</label>}
@@ -183,7 +191,7 @@ export default function Home() {
               <label className="number-control">{drawingShape.shape === "polygon" ? "Corner radius" : "Outer radius"}<span><input aria-label="Drawing outer radius" type="number" min="0" step="0.1" value={Number.isFinite(drawingShape.outerCornerRadius) ? drawingShape.outerCornerRadius : ""} onChange={(event) => setDrawingShape({ ...drawingShape, outerCornerRadius: event.target.valueAsNumber })} /><span>mm</span></span></label>
               {drawingShape.shape === "star" && <label className="number-control">Inner radius<span><input aria-label="Drawing inner radius" type="number" min="0" step="0.1" value={Number.isFinite(drawingShape.innerCornerRadius) ? drawingShape.innerCornerRadius : ""} onChange={(event) => setDrawingShape({ ...drawingShape, innerCornerRadius: event.target.valueAsNumber })} /><span>mm</span></span></label>}
               <label className="text-toggle"><input type="checkbox" checked={drawingShape.compensateRounding} onChange={(event) => setDrawingShape({ ...drawingShape, compensateRounding: event.target.checked })} /> Compensate rounding for width</label>
-              <p>Drag to size. Depth and radii are in mm; negative depth points outward. Large radii may be limited.</p>
+              <p>{drawingShapeSelected ? "Depth and radii are in mm before object and coaster scaling. Scaling stretches the outline and its rounding." : "Drag to size. Depth and radii are in mm; negative depth points outward. Large radii may be limited."}</p>
             </div>
             <div className="control-section">
               <h3>Stamps</h3>
@@ -225,7 +233,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

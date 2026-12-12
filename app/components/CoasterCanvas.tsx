@@ -11,6 +11,7 @@ import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints,
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
 import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "../utils/imageProcessing";
+import { drawingShapeSettings, isEditableDrawingShape, type EditableDrawingShape } from "../utils/drawingShape";
 import type { ImageSelection } from "../utils/types";
 
 export interface Props {
@@ -38,6 +39,7 @@ export interface Props {
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   onSingleSelectionChange?: (selected: boolean) => void;
   onImageSelectionChange?: (selection: ImageSelection | null) => void;
+  onDrawingShapeSelectionChange?: (selection: { settings: DrawingShapeSettings; color: string } | null) => void;
   disabled?: boolean;
   active?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
@@ -46,7 +48,7 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; editableText?: EditableTextData; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
@@ -210,7 +212,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -254,6 +256,36 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       let lastTextProps: EditableTextSettings | null = null;
       let draggingHandle = false;
       let replacingText = false;
+      let selectedShape: ColoredObject | null = null;
+      let replacingShape = false;
+      let shapeHydrating: { settings: DrawingShapeSettings; color: string } | null = null;
+      let lastShapeProps: { settings: DrawingShapeSettings; color: string } | null = null;
+      const readShapeProps = () => ({ settings: propsRef.current.drawingShape, color: selectedColor() });
+      const sameShapeProps = (a: ReturnType<typeof readShapeProps>, b: ReturnType<typeof readShapeProps>) =>
+        a.color.toUpperCase() === b.color.toUpperCase() &&
+        (Object.keys(a.settings) as (keyof DrawingShapeSettings)[]).every((key) => a.settings[key] === b.settings[key]);
+      const replaceShape = (data: EditableDrawingShape, color: string) => {
+        if (!selectedShape) return;
+        const vertices = drawingShapePoints(data, [0, 0], [data.width, data.height], data.mmPerPixel);
+        const old = selectedShape;
+        const index = c.getObjects().indexOf(old);
+        const center = old.getCenterPoint();
+        const replacement = new fabric.Path(`M ${vertices.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`, {
+          fill: color, strokeWidth: 0, originX: old.originX, originY: old.originY,
+          scaleX: old.scaleX, scaleY: old.scaleY, angle: old.angle,
+          skewX: old.skewX, skewY: old.skewY, flipX: old.flipX, flipY: old.flipY,
+          opacity: old.opacity, visible: old.visible,
+        }) as ColoredObject;
+        replacement.editableDrawingShape = data;
+        replacement.setPositionByOrigin(center, "center", "center");
+        replacingShape = true;
+        c.remove(old);
+        c.insertAt(index, replacement);
+        selectedShape = replacement;
+        c.setActiveObject(replacement);
+        replacingShape = false;
+        replacement.setCoords();
+      };
       const readSettings = (): EditableTextSettings => {
         const p = propsRef.current;
         return {
@@ -418,6 +450,24 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             }
           }
         }
+        if (selectedShape?.editableDrawingShape && interactive && tool === "select") {
+          const current = readShapeProps();
+          if (shapeHydrating) {
+            if (sameShapeProps(current, shapeHydrating)) {
+              shapeHydrating = null;
+              lastShapeProps = current;
+            }
+          } else if (lastShapeProps && !sameShapeProps(current, lastShapeProps)) {
+            lastShapeProps = current;
+            const data = { ...selectedShape.editableDrawingShape, ...current.settings };
+            if (isEditableDrawingShape(data)) {
+              replaceShape(data, current.color);
+              commit("Edit polygon or star");
+            } else {
+              setError("Shape settings are invalid for its size.");
+            }
+          }
+        }
         if (!c.freeDrawingBrush) c.freeDrawingBrush = new fabric.PencilBrush(c);
         c.freeDrawingBrush.color = selectedColor();
         c.freeDrawingBrush.width = width();
@@ -433,7 +483,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -465,7 +515,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             c.remove(...previous);
             c.add(...incoming);
             configure();
-            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText"]));
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape"]));
             emit("Open project");
             history.splice(0, history.length, { json, action: "Open project" });
             historyIndex = 0;
@@ -935,11 +985,14 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           const dx = point.x - start.x;
           const dy = point.y - start.y;
           if (tool === "polygon") {
-            const vertices = drawingShapePoints(propsRef.current.drawingShape, [start.x, start.y], [point.x, point.y], physicalScale(propsRef.current.params) / SIZE);
+            const data = { ...propsRef.current.drawingShape, width: Math.abs(dx), height: Math.abs(dy), mmPerPixel: physicalScale(propsRef.current.params) / SIZE };
+            const vertices = isEditableDrawingShape(data)
+              ? drawingShapePoints(data, [start.x, start.y], [point.x, point.y], data.mmPerPixel) : [];
             c.remove(draft);
             draft = vertices.length ? new fabric.Path(`M ${vertices.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`, {
               fill: gestureColor, strokeWidth: 0, selectable: false, evented: false, excludeFromExport: true,
             }) : new fabric.Path("M 0 0", { fill: gestureColor, selectable: false, evented: false, excludeFromExport: true });
+            if (vertices.length && isEditableDrawingShape(data)) (draft as ColoredObject).editableDrawingShape = data;
             c.add(draft);
           } else if (draft instanceof fabric.Circle) {
             const diameter = Math.max(Math.abs(dx), Math.abs(dy));
@@ -983,7 +1036,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (!handles.includes(target)) commit("Transform selection");
       };
       const selectionChanged = () => {
-        if (replacingText) return;
+        if (replacingText || replacingShape) return;
         const selected = c.getActiveObjects();
         imageSelectionToken = ++nextImageSelectionToken;
         const image = selected.length === 1 ? selected[0] as ColoredObject : undefined;
@@ -1002,6 +1055,24 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           return;
         }
         draggingHandle = false;
+        if (selected.length === 1 && active?.editableDrawingShape && typeof active.fill === "string") {
+          if (selectedShape !== active) {
+            selectedShape = active;
+            shapeHydrating = { settings: drawingShapeSettings(active.editableDrawingShape), color: active.fill };
+            lastShapeProps = null;
+            propsRef.current.onDrawingShapeSelectionChange?.(shapeHydrating);
+            if (!propsRef.current.onDrawingShapeSelectionChange || sameShapeProps(readShapeProps(), shapeHydrating)) {
+              shapeHydrating = null;
+              lastShapeProps = readShapeProps();
+            }
+          }
+        } else {
+          const hadShape = !!selectedShape;
+          selectedShape = null;
+          shapeHydrating = null;
+          lastShapeProps = null;
+          if (hadShape) propsRef.current.onDrawingShapeSelectionChange?.(null);
+        }
         if (active?.editableText) {
           if (selectedText === active) return;
           selectedText = active;

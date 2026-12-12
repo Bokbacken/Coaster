@@ -71,6 +71,22 @@ test("validates bounded editable text metadata without affecting legacy groups",
   assert.throws(() => validateProjectCanvas({ objects: [{ type: "Rect", editableText }] }));
 });
 
+test("editable polygon and star metadata round trips and rejects invalid geometry", () => {
+  const editableDrawingShape = {
+    shape: "star", polygonSides: 6, polygonEqualSides: true, compensateRounding: false,
+    starPoints: 5, starDepth: 3, innerCornerRadius: 1, outerCornerRadius: 2,
+    width: 120, height: 100, mmPerPixel: 0.2,
+  };
+  const path = { type: "Path", path: [["M", 0, 0], ["L", 10, 10], ["Z"]], editableDrawingShape };
+  const input = project({ objects: [path, { type: "Path", path: [["M", 0, 0]] }] });
+  assert.deepEqual(parse(input), input);
+  for (const bad of [
+    { starPoints: 2 }, { starDepth: 1000 }, { innerCornerRadius: -1 }, { mmPerPixel: 0 },
+    { width: 0, height: 0 }, { width: 801 }, { shape: "circle" }, { extra: true },
+  ]) assert.throws(() => validateProjectCanvas({ objects: [{ ...path, editableDrawingShape: { ...editableDrawingShape, ...bad } }] }));
+  assert.throws(() => validateProjectCanvas({ objects: [{ type: "Rect", editableDrawingShape }] }));
+});
+
 test("rejects remote, nested, non-PNG and oversized image data", () => {
   for (const src of ["https://example.com/image.png", "data:image/svg+xml;base64,PHN2Zz4=", png.replace("AAAAEAAAAB", "AAAJAAAAAA")]) {
     assert.throws(() => parse(project({ objects: [{ type: "Group", objects: [{ type: "Image", src }] }] })));
