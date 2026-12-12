@@ -58,3 +58,13 @@ test("irrelevant rectangle height cannot block other shapes", () => {
   }
   assert.ok(validateParams({ ...defaults, shape: "roundedRect", height: NaN }).errors.length > 0);
 });
+
+test("validates regular polygon and star geometry settings", () => {
+  assert.deepEqual(validateParams({ ...defaults, shape: "polygon", polygonSides: 8, outerCornerRadius: 4 }).errors, []);
+  assert.deepEqual(validateParams({
+    ...defaults, shape: "star", starPoints: 7, starDepth: 20, innerCornerRadius: 3, outerCornerRadius: 2,
+  }).errors, []);
+  assert.ok(validateParams({ ...defaults, shape: "polygon", polygonSides: 2 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, shape: "star", starPoints: 13 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, shape: "star", starDepth: 0 }).errors.length > 0);
+});

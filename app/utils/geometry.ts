@@ -6,8 +6,9 @@ type Point = [number, number];
 const stablePoints = (points: Point[]): Point[] =>
   points.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
 
-function roundedPolygon(vertices: Point[], radius: number, segments: number): Point[] {
-  if (radius <= 0) return vertices;
+function roundedPolygon(vertices: Point[], radii: number | number[], segments: number): Point[] {
+  const radiusAt = (index: number) => Array.isArray(radii) ? radii[index] ?? 0 : radii;
+  if (vertices.every((_, index) => radiusAt(index) <= 0)) return vertices;
   const signedArea = vertices.reduce((sum, [x, y], i) => {
     const [nx, ny] = vertices[(i + 1) % vertices.length];
     return sum + x * ny - nx * y;
@@ -22,18 +23,30 @@ function roundedPolygon(vertices: Point[], radius: number, segments: number): Po
     const ux = (px - x) / prevLength, uy = (py - y) / prevLength;
     const vx = (nx - x) / nextLength, vy = (ny - y) / nextLength;
     const angle = Math.acos(Math.max(-1, Math.min(1, ux * vx + uy * vy)));
+    const radius = Math.max(0, radiusAt(i));
+    if (!radius || !Number.isFinite(angle) || angle < 1e-6 || Math.abs(Math.PI - angle) < 1e-6) {
+      points.push([x, y]);
+      return;
+    }
     const tangent = Math.min(radius / Math.tan(angle / 2), prevLength / 2, nextLength / 2);
     const actualRadius = tangent * Math.tan(angle / 2);
+    const turn = (x - px) * (ny - y) - (y - py) * (nx - x);
+    const convex = turn * direction > 0;
+    const bisectorSign = convex ? 1 : -1;
     const bisectorLength = Math.hypot(ux + vx, uy + vy);
     const centerDistance = actualRadius / Math.sin(angle / 2);
-    const cx = x + (ux + vx) / bisectorLength * centerDistance;
-    const cy = y + (uy + vy) / bisectorLength * centerDistance;
-    const start = Math.atan2(y + uy * tangent - cy, x + ux * tangent - cx);
-    const end = Math.atan2(y + vy * tangent - cy, x + vx * tangent - cx);
+    const cx = x + bisectorSign * (ux + vx) / bisectorLength * centerDistance;
+    const cy = y + bisectorSign * (uy + vy) / bisectorLength * centerDistance;
+    const startX = x + ux * tangent, startY = y + uy * tangent;
+    const endX = x + vx * tangent, endY = y + vy * tangent;
+    points.push([startX, startY]);
+    const start = Math.atan2(startY - cy, startX - cx);
+    const end = Math.atan2(endY - cy, endX - cx);
     let sweep = end - start;
-    if (direction > 0) while (sweep < 0) sweep += 2 * Math.PI;
+    const arcDirection = direction * (convex ? 1 : -1);
+    if (arcDirection > 0) while (sweep < 0) sweep += 2 * Math.PI;
     else while (sweep > 0) sweep -= 2 * Math.PI;
-    for (let j = 0; j <= steps; j++) {
+    for (let j = 1; j <= steps; j++) {
       const a = start + sweep * j / steps;
       points.push([cx + actualRadius * Math.cos(a), cy + actualRadius * Math.sin(a)]);
     }
@@ -47,6 +60,8 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
   const points: Point[] = [];
   const scale = 600 / Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter);
   const radius = Number.isFinite(params.cornerRadius) ? Math.max(0, params.cornerRadius) * scale : 0;
+  const outerRadius = Number.isFinite(params.outerCornerRadius) ? Math.max(0, params.outerCornerRadius) * scale : 0;
+  const innerRadius = Number.isFinite(params.innerCornerRadius) ? Math.max(0, params.innerCornerRadius) * scale : 0;
   if (params.shape === "triangle") {
     const h = 300 * Math.sqrt(3);
     return stablePoints(roundedPolygon([[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]], radius, n));
@@ -56,6 +71,24 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
     const r = Math.min(radius, Math.min(w, h) / 2);
     return stablePoints(roundedPolygon([[300 + w / 2, 300 - h / 2], [300 + w / 2, 300 + h / 2],
       [300 - w / 2, 300 + h / 2], [300 - w / 2, 300 - h / 2]], r, n));
+  }
+  if (params.shape === "polygon" || params.shape === "star") {
+    const count = params.shape === "polygon"
+      ? Math.max(3, Math.min(12, Math.round(params.polygonSides || 3)))
+      : Math.max(3, Math.min(12, Math.round(params.starPoints || 3))) * 2;
+    const inner = params.shape === "star"
+      ? Math.max(1, 300 - Math.max(0, Math.min(149, params.starDepth || 0)) * scale)
+      : 0;
+    const vertices: Point[] = [];
+    const radii: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const isOuter = params.shape === "polygon" || i % 2 === 0;
+      const r = isOuter ? 300 : inner;
+      const angle = -Math.PI / 2 + i * 2 * Math.PI / count;
+      vertices.push([300 + r * Math.cos(angle), 300 + r * Math.sin(angle)]);
+      radii.push(isOuter ? outerRadius : innerRadius);
+    }
+    return stablePoints(roundedPolygon(vertices, radii, n));
   }
   for (let i = 0; i < n; i++) {
     const a = 2 * Math.PI * i / n;

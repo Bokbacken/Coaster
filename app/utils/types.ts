@@ -1,10 +1,15 @@
-export type CoasterShape = "circle" | "triangle" | "roundedRect" | "cloud";
+export type CoasterShape = "circle" | "triangle" | "roundedRect" | "cloud" | "polygon" | "star";
 
 export interface CoasterParams {
   shape: CoasterShape;
   diameter: number;
   height: number;
   cornerRadius: number;
+  polygonSides: number;
+  starPoints: number;
+  starDepth: number;
+  innerCornerRadius: number;
+  outerCornerRadius: number;
   extendBase: boolean;
   totalThickness: number;
   colorDepth: number;
@@ -20,6 +25,11 @@ export const defaults: CoasterParams = {
   diameter: 100,
   height: 80,
   cornerRadius: 12,
+  polygonSides: 6,
+  starPoints: 5,
+  starDepth: 30,
+  innerCornerRadius: 0,
+  outerCornerRadius: 0,
   extendBase: true,
   totalThickness: 1.6,
   colorDepth: 0.6,

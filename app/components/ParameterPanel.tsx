@@ -9,14 +9,14 @@ export default function ParameterPanel({ params, onChange, palette }: {
 }) {
   const update = <K extends keyof CoasterParams>(key: K, value: CoasterParams[K]) => onChange({ ...params, [key]: value });
   const { errors, warnings } = validateParams(params);
-  const numeric = (key: "diameter" | "height" | "cornerRadius" | "totalThickness" | "colorDepth", label: string, min: number, max: number, step: number) => (
+  const numeric = (key: "diameter" | "height" | "cornerRadius" | "starDepth" | "innerCornerRadius" | "outerCornerRadius" | "totalThickness" | "colorDepth", label: string, min: number, max: number, step: number) => (
     <label className="number-control">{label}<span><input type="number" min={min} max={max} step={step} value={Number.isFinite(params[key]) ? params[key] : ""} onChange={(event) => update(key, event.target.valueAsNumber)} /><span>mm</span></span></label>
   );
   return (
     <div className="parameters">
       <h3>Coaster shape</h3>
       <div className="shape-grid" role="group" aria-label="Coaster shape">
-        {([["circle", "○", "Circle"], ["triangle", "△", "Triangle"], ["roundedRect", "▢", "Rounded"], ["cloud", "☁", "Cloud"]] as [CoasterShape, string, string][]).map(([id, icon, label]) => (
+        {([["circle", "○", "Circle"], ["triangle", "△", "Triangle"], ["roundedRect", "▢", "Rounded"], ["cloud", "☁", "Cloud"], ["polygon", "⬡", "Polygon"], ["star", "☆", "Star"]] as [CoasterShape, string, string][]).map(([id, icon, label]) => (
           <button type="button" key={id} aria-pressed={params.shape === id} className={`shape-button ${params.shape === id ? "active" : ""}`} onClick={() => update("shape", id)}><span aria-hidden="true">{icon}</span>{label}</button>
         ))}
       </div>
@@ -26,6 +26,16 @@ export default function ParameterPanel({ params, onChange, palette }: {
         "cornerRadius", "Corner radius", 0,
         params.shape === "triangle" ? params.diameter * Math.sqrt(3) / 6 : Math.min(params.diameter, params.height) / 2, 0.5,
       )}
+      {params.shape === "polygon" && <>
+        <label className="number-control" htmlFor="polygon-sides">Number of sides<select id="polygon-sides" value={params.polygonSides} onChange={(event) => update("polygonSides", Number(event.target.value))}>{Array.from({ length: 10 }, (_, i) => i + 3).map((count) => <option key={count} value={count}>{count}</option>)}</select></label>
+        {numeric("outerCornerRadius", "Corner radius", 0, Math.min(25, params.diameter / 4), 0.5)}
+      </>}
+      {params.shape === "star" && <>
+        <label className="number-control" htmlFor="star-points">Number of points<select id="star-points" value={params.starPoints} onChange={(event) => update("starPoints", Number(event.target.value))}>{Array.from({ length: 10 }, (_, i) => i + 3).map((count) => <option key={count} value={count}>{count}</option>)}</select></label>
+        {numeric("starDepth", "Point depth", 1, Math.min(90, params.diameter * 0.45), 0.5)}
+        {numeric("outerCornerRadius", "Outer corner radius", 0, Math.min(25, params.diameter / 4), 0.5)}
+        {numeric("innerCornerRadius", "Inner corner radius", 0, Math.min(25, params.diameter / 4), 0.5)}
+      </>}
       {numeric("totalThickness", "Thickness", 1, 5, 0.1)}
       {numeric("colorDepth", "Color depth", 0.2, 1, 0.1)}
       <label className="number-control" htmlFor="layer-height">Layer height<select id="layer-height" value={params.layerHeight} onChange={(event) => update("layerHeight", Number(event.target.value))}><option value={0.2}>0.2 mm</option><option value={0.1}>0.1 mm</option></select></label>

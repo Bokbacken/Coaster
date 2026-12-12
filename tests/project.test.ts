@@ -94,6 +94,27 @@ test("loads legacy parameters with the previous rectangle radius and clipped art
   assert.equal(intermediate.params.coreColor, defaults.supportColor);
 });
 
+test("migrates projects saved before polygon settings and accepts new parametric shapes", () => {
+  const { polygonSides: _polygonSides, starPoints: _starPoints, starDepth: _starDepth,
+    innerCornerRadius: _innerCornerRadius, outerCornerRadius: _outerCornerRadius, ...previousParams } = defaults;
+  void _polygonSides; void _starPoints; void _starDepth; void _innerCornerRadius; void _outerCornerRadius;
+  const old = parse({ ...project(), params: previousParams });
+  assert.equal(old.params.polygonSides, defaults.polygonSides);
+  assert.equal(old.params.innerCornerRadius, defaults.innerCornerRadius);
+
+  const polygon = parse(project());
+  polygon.params.shape = "polygon";
+  polygon.params.polygonSides = 8;
+  assert.equal(parse(polygon).params.polygonSides, 8);
+  const star = parse(project());
+  star.params.shape = "star";
+  star.params.starPoints = 7;
+  star.params.starDepth = 24;
+  star.params.innerCornerRadius = 2;
+  star.params.outerCornerRadius = 1;
+  assert.equal(parse(star).params.starPoints, 7);
+});
+
 test("rejects excessive size, object count, depth and paths", () => {
   assert.throws(() => parseProject(" ".repeat(12 * 1024 * 1024 + 1)));
   assert.throws(() => validateProjectCanvas({ objects: Array.from({ length: 501 }, () => ({ type: "Rect" })) }));

@@ -175,7 +175,7 @@ test("artwork is clipped exactly to the coaster outline", async () => {
 });
 
 test("all outlines have valid solids and invalid inputs are rejected", async () => {
-  for (const shape of ["circle", "triangle", "roundedRect", "cloud"] as const) {
+  for (const shape of ["circle", "triangle", "roundedRect", "cloud", "polygon", "star"] as const) {
     const settings = { ...params, shape };
     assert(shapePoints(settings).length >= 3);
     const [mesh] = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], settings, manifold);
@@ -201,6 +201,33 @@ test("triangle and rectangle corner radii round the outline without changing its
   assert(roundedRect.length > 4);
   assert(footprintArea({ ...defaults, shape: "roundedRect", cornerRadius: 8 }) <
     footprintArea({ ...defaults, shape: "roundedRect", cornerRadius: 0 }));
+});
+
+test("regular polygons and stars support independent inside and outside corner radii", async () => {
+  const polygon = { ...defaults, shape: "polygon" as const, polygonSides: 7 };
+  assert.equal(shapePoints(polygon).length, 7);
+  const roundedPolygon = shapePoints({ ...polygon, outerCornerRadius: 4 });
+  assert(roundedPolygon.length > 7);
+
+  const star = {
+    ...defaults, shape: "star" as const, starPoints: 6, starDepth: 28,
+    innerCornerRadius: 0, outerCornerRadius: 0,
+  };
+  assert.equal(shapePoints(star).length, 12);
+  const roundedStar = shapePoints({ ...star, innerCornerRadius: 3, outerCornerRadius: 2 });
+  assert(roundedStar.length > 12);
+  assert(footprintArea({ ...star, innerCornerRadius: 3, outerCornerRadius: 2 }) < footprintArea(star));
+
+  for (const settings of [polygon, { ...polygon, outerCornerRadius: 3 }, star,
+    { ...star, innerCornerRadius: 3, outerCornerRadius: 2 }]) {
+    const [mesh] = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], settings, manifold);
+    const solid = toSolid(mesh);
+    assert(solid.volume() > 0);
+    solid.delete();
+  }
+  assert(validateParams({ ...star, starPoints: 2 }).errors.length > 0);
+  assert(validateParams({ ...star, starDepth: 60 }).errors.length > 0);
+  assert(validateParams({ ...polygon, polygonSides: 2 }).errors.length > 0);
 });
 
 test("base extension includes overhanging and base-colored pixels, and rejects detached islands", async () => {

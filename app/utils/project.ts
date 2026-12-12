@@ -1,4 +1,4 @@
-import type { CoasterParams } from "./types.ts";
+import { defaults, type CoasterParams } from "./types.ts";
 import { validateParams } from "./validators.ts";
 
 export interface ProjectFile {
@@ -28,10 +28,13 @@ function keys(value: Record<string, unknown>, allowed: ReadonlySet<string>) {
 
 const paramKeys = new Set([
   "shape", "diameter", "height", "cornerRadius", "extendBase", "totalThickness", "colorDepth", "layerHeight",
-  "doubleSided", "mirrorImage", "supportColor", "coreColor",
+  "doubleSided", "mirrorImage", "supportColor", "coreColor", "polygonSides", "starPoints", "starDepth",
+  "innerCornerRadius", "outerCornerRadius",
 ]);
-const noCoreColorParamKeys = new Set([...paramKeys].filter((key) => key !== "coreColor"));
-const legacyParamKeys = new Set([...paramKeys].filter((key) =>
+const polygonParamKeys = new Set(["polygonSides", "starPoints", "starDepth", "innerCornerRadius", "outerCornerRadius"]);
+const previousParamKeys = new Set([...paramKeys].filter((key) => !polygonParamKeys.has(key)));
+const noCoreColorParamKeys = new Set([...previousParamKeys].filter((key) => key !== "coreColor"));
+const legacyParamKeys = new Set([...previousParamKeys].filter((key) =>
   key !== "cornerRadius" && key !== "extendBase" && key !== "coreColor"));
 const numeric = new Set([
   "left", "top", "width", "height", "strokeWidth", "strokeDashOffset", "strokeMiterLimit",
@@ -183,12 +186,21 @@ export function parseProject(text: string): ProjectFile {
   keys(value, new Set(["version", "params", "colorLimit", "canvas"]));
   if (value.version !== 1 || !record(value.params)) fail();
   const rawParams = value.params;
-  const isLegacy = Object.keys(rawParams).length === legacyParamKeys.size &&
-    [...Object.keys(rawParams)].every((key) => legacyParamKeys.has(key));
-  const missingCoreColor = !isLegacy && Object.keys(rawParams).length === noCoreColorParamKeys.size &&
-    [...Object.keys(rawParams)].every((key) => noCoreColorParamKeys.has(key));
-  keys(rawParams, isLegacy ? legacyParamKeys : missingCoreColor ? noCoreColorParamKeys : paramKeys);
-  if ((!isLegacy && !missingCoreColor && Object.keys(rawParams).length !== paramKeys.size) ||
+  keys(rawParams, paramKeys);
+  for (const key of polygonParamKeys) {
+    const field = rawParams[key];
+    if (field !== undefined && (typeof field !== "number" || !Number.isFinite(field) || field < 0 || field > 10000)) fail();
+  }
+  for (const key of ["polygonSides", "starPoints"] as const) {
+    const field = rawParams[key];
+    if (field !== undefined && (typeof field !== "number" || !Number.isInteger(field) || field < 3 || field > 12)) fail();
+  }
+  const previousParams = Object.fromEntries(Object.entries(rawParams).filter(([key]) => !polygonParamKeys.has(key)));
+  const isLegacy = Object.keys(previousParams).length === legacyParamKeys.size &&
+    Object.keys(previousParams).every((key) => legacyParamKeys.has(key));
+  const missingCoreColor = !isLegacy && Object.keys(previousParams).length === noCoreColorParamKeys.size &&
+    Object.keys(previousParams).every((key) => noCoreColorParamKeys.has(key));
+  if ((!isLegacy && !missingCoreColor && Object.keys(previousParams).length !== previousParamKeys.size) ||
       typeof rawParams.shape !== "string" ||
       typeof rawParams.doubleSided !== "boolean" || typeof rawParams.mirrorImage !== "boolean" ||
       (!isLegacy && typeof rawParams.extendBase !== "boolean") ||
@@ -198,12 +210,15 @@ export function parseProject(text: string): ProjectFile {
         (key) => typeof rawParams[key] !== "number" || !Number.isFinite(rawParams[key]) || Math.abs(rawParams[key] as number) > 10000,
       ) ||
       (!isLegacy && (typeof rawParams.cornerRadius !== "number" || !Number.isFinite(rawParams.cornerRadius) || Math.abs(rawParams.cornerRadius) > 10000))) fail();
-  const params = (isLegacy || missingCoreColor
-    ? { ...rawParams, cornerRadius: isLegacy
+  const params = {
+    ...defaults,
+    ...rawParams,
+    cornerRadius: isLegacy
       ? rawParams.shape === "roundedRect" ? 0.15 * Math.min(rawParams.diameter as number, rawParams.height as number) : 0
       : rawParams.cornerRadius,
-    extendBase: isLegacy ? false : rawParams.extendBase, coreColor: rawParams.supportColor }
-    : rawParams) as unknown as CoasterParams;
+    extendBase: isLegacy ? false : rawParams.extendBase,
+    coreColor: isLegacy || missingCoreColor ? rawParams.supportColor : rawParams.coreColor,
+  } as unknown as CoasterParams;
   if (validateParams(params).errors.length || !Number.isInteger(value.colorLimit) ||
       (value.colorLimit as number) < 1 || (value.colorLimit as number) > 32) fail();
   validateProjectCanvas(value.canvas);
