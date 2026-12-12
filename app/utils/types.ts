@@ -1,0 +1,80 @@
+export type CoasterShape = "circle" | "triangle" | "roundedRect" | "cloud";
+
+export interface CoasterParams {
+  shape: CoasterShape;
+  diameter: number;
+  height: number;
+  cornerRadius: number;
+  extendBase: boolean;
+  totalThickness: number;
+  colorDepth: number;
+  layerHeight: number;
+  doubleSided: boolean;
+  mirrorImage: boolean;
+  supportColor: string;
+  coreColor: string;
+}
+
+export const defaults: CoasterParams = {
+  shape: "circle",
+  diameter: 100,
+  height: 80,
+  cornerRadius: 12,
+  extendBase: true,
+  totalThickness: 1.6,
+  colorDepth: 0.6,
+  layerHeight: 0.2,
+  doubleSided: false,
+  mirrorImage: false,
+  supportColor: "#202020",
+  coreColor: "#202020",
+};
+
+export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
+export type Stamp =
+  | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
+  | "dogPaw" | "catPaw" | "chickenPaw" | "moosePaw";
+export type FontChoice = "Arial" | "Georgia" | "monospace";
+export type WordArtStyle = "classic" | "bold" | "italic" | "boldItalic" | "outline" | "boldOutline";
+
+export interface TextSelectionSettings {
+  textValue: string;
+  textSizeMm: number;
+  textFont: FontChoice;
+  wordArtStyle: WordArtStyle;
+  textSpacingMm: number;
+  textPathMode: boolean;
+  textPathPointCount: 3 | 4 | 5;
+  textShadowEnabled: boolean;
+  textShadowColor: string;
+  textShadowOffsetMm: number;
+  color: string;
+}
+
+/** Transparent 800 × 800 workspace capture; the original 600 × 600 design stays centered. */
+export interface DesignSnapshot {
+  image: string;
+  colors: string[];
+  surfaceImage?: string;
+  throughColorImage?: string;
+  throughColorColors?: string[];
+  objectCount: number;
+  lastAction: string;
+}
+
+export interface CanvasHandle {
+  undo(): void;
+  redo(): void;
+  clear(): void;
+  deleteSelection(): void;
+  getProjectCanvas(): unknown;
+  loadProjectCanvas(canvas: unknown): Promise<void>;
+  addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
+}
+
+/** One non-overlapping solid per filament; coordinates are in millimetres. */
+export interface ColorMesh {
+  color: string;
+  vertices: number[];
+  triangles: number[];
+}

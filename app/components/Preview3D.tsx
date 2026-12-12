@@ -1,0 +1,41 @@
+"use client";
+
+import { useId, useState } from "react";
+import { shapePoints } from "../utils/geometry";
+import type { CoasterParams, DesignSnapshot } from "../utils/types";
+import { WORKSPACE_MARGIN, WORKSPACE_SIZE } from "../utils/canvasSize";
+
+export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapshot | null; params: CoasterParams }) {
+  const mask = useId().replaceAll(":", "");
+  const clip = `${mask}-clip`;
+  const [bottom, setBottom] = useState(false);
+  const mirrored = params.mirrorImage !== (bottom && params.doubleSided);
+  const throughMirrored = params.mirrorImage !== bottom;
+  const surfaceImage = snapshot?.surfaceImage ?? snapshot?.image;
+  const points = shapePoints({ ...params, diameter: Number.isFinite(params.diameter) ? params.diameter : 100, height: Number.isFinite(params.height) ? params.height : 80 }).map((point) => point.join(",")).join(" ");
+  return (
+    <section className="preview-section" aria-label="Live top-down preview">
+      <div className="preview-heading"><h3>Print preview</h3><span>TOP-DOWN</span></div>
+      <svg viewBox={`${-WORKSPACE_MARGIN - 35} ${-WORKSPACE_MARGIN - 35} ${WORKSPACE_SIZE + 70} ${WORKSPACE_SIZE + 90}`} className="coaster-preview" role="img" aria-label={`${bottom ? "Bottom" : "Top"} view of your coaster`}>
+        <defs>
+          <clipPath id={clip}><polygon points={points} /></clipPath>
+          <mask id={mask} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} maskUnits="userSpaceOnUse" style={{ maskType: "alpha" }}>
+            <polygon points={points} fill="white" />
+            {params.extendBase && surfaceImage && <>
+              <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={params.mirrorImage ? "translate(600 0) scale(-1 1)" : undefined} />
+              {params.doubleSided && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={params.mirrorImage ? undefined : "translate(600 0) scale(-1 1)"} />}
+              {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={params.mirrorImage ? "translate(600 0) scale(-1 1)" : undefined} />}
+            </>}
+          </mask>
+        </defs>
+        <rect x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN + 13} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} fill="#a5a29b" mask={`url(#${mask})`} />
+        <rect x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} fill={params.supportColor} mask={`url(#${mask})`} />
+        {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
+        {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={mirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
+        <polygon points={points} fill="none" stroke="#181813" strokeOpacity=".15" strokeWidth="2" />
+      </svg>
+      <div className="preview-views" role="group" aria-label="Preview side"><button type="button" className={!bottom ? "active" : ""} aria-pressed={!bottom} onClick={() => setBottom(false)}>Top</button><button type="button" className={bottom ? "active" : ""} aria-pressed={bottom} onClick={() => setBottom(true)}>Underside</button></div>
+      <p className="preview-caption">{params.totalThickness || "—"} mm thick · {params.doubleSided ? `Two printed faces · core ${params.coreColor}` : "One printed face"}</p>
+    </section>
+  );
+}

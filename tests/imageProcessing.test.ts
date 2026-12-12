@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { processImage, rasterDimensions } from "../app/utils/imageProcessing.ts";
+
+const image = (width: number, pixels: number[][]) => ({
+  width, height: pixels.length / width, data: new Uint8ClampedArray(pixels.flat()),
+});
+const rgb = (data: Uint8ClampedArray) => Array.from({ length: data.length / 4 }, (_, i) =>
+  Array.from(data.slice(i * 4, i * 4 + 4)));
+const black = [0, 0, 0, 255], white = [255, 255, 255, 255], clear = [100, 25, 30, 0];
+
+test("alpha and optional white thresholds create solid or transparent pixels", () => {
+  const input = image(5, [[5, 6, 7, 127], [5, 6, 7, 128], [245, 246, 255, 255], [244, 255, 255, 255], clear]);
+  const result = processImage(input, { maxColors: 4, removeWhite: true, whiteThreshold: 245 });
+  assert.deepEqual(rgb(result.data), [[0, 0, 0, 0], [5, 6, 7, 255], [0, 0, 0, 0], [244, 255, 255, 255], [0, 0, 0, 0]]);
+  assert.deepEqual(result.colors, ["#050607", "#f4ffff"]);
+  assert.equal(processImage(input, { maxColors: 4 }).data[11], 255);
+});
+
+test("preserves distinct colors when possible and supports monochrome", () => {
+  const input = image(4, [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [128, 128, 128, 255]]);
+  assert.deepEqual(processImage(input, { maxColors: 4 }).colors, ["#0000ff", "#00ff00", "#808080", "#ff0000"]);
+  assert.equal(processImage(input, { maxColors: 1 }).colors.length, 1);
+});
+
+test("RGBA transparency matches all four original channels with inclusive tolerance", () => {
+  const input = image(5, [
+    [100, 150, 200, 220], [110, 140, 210, 230],
+    [111, 150, 200, 220], [100, 150, 200, 231], [100, 150, 189, 220],
+  ]);
+  const before = input.data.slice();
+  const result = processImage(input, {
+    maxColors: 4, transparentColor: [100, 150, 200, 220], colorTolerance: 10,
+  });
+  assert.deepEqual(rgb(result.data).map((pixel) => pixel[3]), [0, 0, 255, 255, 255]);
+  assert.equal(processImage(input, { maxColors: 4, transparentColor: [100, 150, 200, 220] }).data[7], 255);
+  assert.deepEqual(input.data, before);
+});
+
+test("color removal is opt-in and combines with white and opacity thresholds", () => {
+  const input = image(5, [[20, 40, 60, 200], white, [1, 2, 3, 199], [1, 2, 3, 200], [20, 40, 60, 201]]);
+  assert.equal(processImage(input, { maxColors: 4 }).data[3], 255);
+  const result = processImage(input, {
+    maxColors: 4, transparentColor: [20, 40, 60, 200], alphaThreshold: 200, removeWhite: true,
+  });
+  assert.deepEqual(rgb(result.data).map((pixel) => pixel[3]), [0, 0, 0, 255, 255]);
+  assert.deepEqual(processImage(input, {
+    maxColors: 4, transparentColor: [20, 40, 60, 200], colorTolerance: 255,
+  }).colors, []);
+});
+
+test("quantization is deterministic, bounded and palette exactly matches output", () => {
+  const input = image(32, Array.from({ length: 256 }, (_, i) => [i, (i * 17) % 256, (i * 53) % 256, 255]));
+  const before = input.data.slice();
+  const a = processImage(input, { maxColors: 6, strengthen: 2 });
+  const b = processImage(input, { maxColors: 6, strengthen: 2 });
+  const maximum = processImage(input, { maxColors: 256 });
+  assert.deepEqual(a, b);
+  assert.ok(maximum.colors.length <= 16);
+  assert.deepEqual(input.data, before);
+  assert.ok(a.colors.length <= 6);
+  const actual = new Set(rgb(a.data).filter((pixel) => pixel[3]).map((pixel) =>
+    `#${pixel.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("")}`));
+  assert.deepEqual([...actual].sort(), a.colors);
+  assert.ok(rgb(a.data).every((pixel) => pixel[3] === 0 || pixel[3] === 255));
+});
+
+test("strengthening spreads darker pixels without wrapping edges and does not invent colors", () => {
+  const input = image(5, [
+    clear, clear, clear, clear, clear,
+    black, white, white, white, clear,
+    clear, clear, clear, clear, clear,
+  ]);
+  const result = processImage(input, { maxColors: 2, strengthen: 1 });
+  const pixels = rgb(result.data);
+  assert.deepEqual(pixels[6], black);
+  assert.deepEqual(pixels[9], white);
+  assert.deepEqual(pixels[4], white);
+  assert.deepEqual(result.colors, ["#000000", "#ffffff"]);
+  assert.deepEqual(rgb(processImage(input, { maxColors: 2 }).data)[6], white);
+  const edge = processImage(image(4, [clear, clear, clear, black, clear, clear, clear, clear]), { maxColors: 1, strengthen: 1 });
+  assert.deepEqual(rgb(edge.data)[4], [0, 0, 0, 0]);
+});
+
+test("transparent images produce no colors and grayscale stays neutral", () => {
+  assert.deepEqual(processImage(image(1, [clear]), { maxColors: 3 }).colors, []);
+  const result = processImage(image(4, [black, [80, 80, 80, 255], [160, 160, 160, 255], white]), { maxColors: 2 });
+  assert.equal(result.colors.length, 2);
+  for (const [r, g, b] of rgb(result.data)) assert.ok(r === g && g === b);
+});
+
+test("raster dimension sniffing rejects SVG and reads PNG, JPEG and WebP headers", () => {
+  const png = new Uint8Array(24);
+  png.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  png.set([73, 72, 68, 82], 12);
+  png[19] = 3; png[23] = 4;
+  assert.deepEqual(rasterDimensions(png), { width: 3, height: 4 });
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, 0, 4, 0, 3]);
+  assert.deepEqual(rasterDimensions(jpeg), { width: 3, height: 4 });
+  const webp = new Uint8Array(30);
+  webp.set(new TextEncoder().encode("RIFF"), 0);
+  webp.set(new TextEncoder().encode("WEBPVP8X"), 8);
+  webp[16] = 10; webp[24] = 2; webp[27] = 3;
+  assert.deepEqual(rasterDimensions(webp), { width: 3, height: 4 });
+  assert.throws(() => rasterDimensions(new TextEncoder().encode("<svg></svg>")), /PNG, JPEG, or WebP/);
+  assert.throws(() => rasterDimensions(jpeg.slice(0, 8)), /valid/);
+});
+
+test("rejects malformed or oversized pixel buffers", () => {
+  assert.throws(() => processImage({ width: 601, height: 1, data: new Uint8ClampedArray(2404) }, { maxColors: 2 }));
+  assert.throws(() => processImage({ width: 2, height: 1, data: new Uint8ClampedArray(4) }, { maxColors: 2 }));
+});

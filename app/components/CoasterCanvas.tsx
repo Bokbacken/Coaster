@@ -1,0 +1,1039 @@
+"use client";
+
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
+import { shapePoints } from "../utils/geometry";
+import { bambuColors } from "../utils/colors";
+import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
+import { createStampObject } from "../utils/stamps";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool, WordArtStyle } from "../utils/types";
+import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
+import { validateProjectCanvas } from "../utils/project";
+import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
+
+export interface Props {
+  params: CoasterParams;
+  tool: Tool;
+  color: string;
+  brushSize: number;
+  stamp: Stamp;
+  stampSize: number;
+  textValue: string;
+  textSizeMm: number;
+  textFont: FontChoice;
+  wordArtStyle: WordArtStyle;
+  curvedText: boolean;
+  textInsetMm: number;
+  textPathMode: boolean;
+  textSpacingMm: number;
+  textPathPointCount: 3 | 4 | 5;
+  textShadowEnabled: boolean;
+  textShadowColor: string;
+  textShadowOffsetMm: number;
+  onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
+  disabled?: boolean;
+  onChange: (snapshot: DesignSnapshot) => void;
+  onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
+}
+
+type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; editableText?: EditableTextData; getObjects?: () => FabricObject[] };
+type HistoryEntry = { json: string; action: string };
+const SIZE = DESIGN_SIZE;
+const EXPORT_SCALE = 2;
+
+const hints: Record<Tool, string> = {
+  select: "Select an object to move, resize, or rotate it. Delete removes the selection.",
+  pencil: "Drag to draw. Z undoes; Y redoes.",
+  line: "Click the start and end of your line. Escape cancels.",
+  rect: "Drag to draw a filled rectangle.",
+  circle: "Drag to draw a filled circle.",
+  spline: "Click at least 5 points, then right-click or choose Finish spline. Escape cancels.",
+  fill: "Click a connected color region in the workspace. Fill flattens the design; undo restores objects.",
+  eraser: "Drag to erase to transparency. Erasing flattens the current design; undo restores objects.",
+  stamp: "Click to place a stamp. Use Select to move, resize, or rotate it.",
+  text: "Click the workspace to place text. Select it afterward to rotate, move, or resize.",
+};
+
+const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(props, ref) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const propsRef = useRef(props);
+  const controllerRef = useRef<Controller | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [pendingPoints, setPendingPoints] = useState(0);
+  const outline = shapePoints(props.params).map(([x, y]) => `${x},${y}`).join(" ");
+
+  useImperativeHandle(ref, () => ({
+    undo: () => controllerRef.current?.undo(),
+    redo: () => controllerRef.current?.redo(),
+    clear: () => controllerRef.current?.clear(),
+    deleteSelection: () => controllerRef.current?.deleteSelection(),
+    getProjectCanvas: () => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      return controllerRef.current.getProjectCanvas();
+    },
+    loadProjectCanvas: async (canvas) => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      await controllerRef.current.loadProjectCanvas(canvas);
+    },
+    addImportedImage: async (image, colors, throughColor) => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      await controllerRef.current.addImportedImage(image, colors, throughColor);
+    },
+  }), []);
+
+  useEffect(() => {
+    propsRef.current = props;
+    controllerRef.current?.configure();
+  }, [props]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let disposed = false;
+    let canvas: Canvas | undefined;
+    let cleanup = () => {};
+    const abort = new AbortController();
+
+    void import("fabric").then((fabric) => {
+      if (disposed) return;
+      const element = document.createElement("canvas");
+      host.appendChild(element);
+      const c = new fabric.Canvas(element, {
+        width: WORKSPACE_SIZE,
+        height: WORKSPACE_SIZE,
+        enableRetinaScaling: true,
+        preserveObjectStacking: true,
+        stopContextMenu: true,
+        fireRightClick: true,
+      });
+      canvas = c;
+      c.setViewportTransform([1, 0, 0, 1, WORKSPACE_MARGIN, WORKSPACE_MARGIN]);
+      // The visible 800px workspace is centered on the unchanged 600px project coordinates.
+      c.wrapperEl.style.width = "100%";
+      c.wrapperEl.style.height = "100%";
+      for (const layer of [c.lowerCanvasEl, c.upperCanvasEl]) {
+        layer.style.width = "100%";
+        layer.style.height = "100%";
+        layer.style.touchAction = "none";
+      }
+
+      let locked = false;
+      let drawing = false;
+      let configuredTool: Tool | undefined;
+      let start: XY | null = null;
+      let draft: FabricObject | null = null;
+      let previews: FabricObject[] = [];
+      let points: XY[] = [];
+      let textPoints: Point[] = [];
+      let eraserPoints: XY[] = [];
+      let gestureColor = "";
+      let gestureSize = 1;
+      const history: HistoryEntry[] = [{ json: JSON.stringify(c.toObject()), action: "Empty design" }];
+      let historyIndex = 0;
+      const objects = () => c.getObjects().filter((object) => !object.excludeFromExport);
+      const selectedColor = () => normalizeHex(propsRef.current.color) ?? bambuColors[0].hex.toUpperCase();
+      const width = () => Math.max(1, Math.min(120, propsRef.current.brushSize || 1));
+      const notifyHistory = () => propsRef.current.onHistoryChange?.(
+        !locked && historyIndex > 0, !locked && historyIndex < history.length - 1,
+      );
+      const palette = () => {
+        const colors = new Set<string>();
+        const visit = (object: ColoredObject) => {
+          if (!object.visible || object.opacity === 0 || object.excludeFromExport) return;
+          // FabricImage's inherited default fill is not an actual painted color.
+          if (!(object instanceof fabric.FabricImage)) {
+            for (const value of [object.fill, object.strokeWidth > 0 ? object.stroke : null]) {
+              const hex = typeof value === "string" ? normalizeHex(value) : null;
+              if (hex) colors.add(hex);
+            }
+          }
+          object.coasterPalette?.forEach((value) => {
+            const hex = normalizeHex(value);
+            if (hex) colors.add(hex);
+          });
+          object.getObjects?.().forEach(visit);
+        };
+        objects().forEach(visit);
+        return [...colors];
+      };
+      const raster = () => c.toCanvasElement(1, {
+        width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
+        filter: (object) => !object.excludeFromExport,
+      });
+      const exportRaster = (filter: (object: ColoredObject) => boolean = () => true) => c.toCanvasElement(EXPORT_SCALE, {
+        width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
+        filter: (object) => !object.excludeFromExport && filter(object as ColoredObject),
+      });
+      const emit = (action: string) => {
+        if (disposed) return;
+        const through = objects().filter((object) => (object as ColoredObject).throughColor);
+        propsRef.current.onChange({
+          image: exportRaster().toDataURL("image/png"),
+          colors: palette(),
+          ...(through.length ? {
+            surfaceImage: exportRaster((object) => !object.throughColor).toDataURL("image/png"),
+            throughColorImage: exportRaster((object) => !!object.throughColor).toDataURL("image/png"),
+            throughColorColors: [...new Set(through.flatMap((object) => (object as ColoredObject).coasterPalette ?? []))],
+          } : {}),
+          objectCount: objects().length,
+          lastAction: action,
+        });
+      };
+      const commit = (action: string) => {
+        if (locked || disposed) return false;
+        try {
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"]));
+          emit(action);
+          if (json !== history[historyIndex].json) {
+            history.splice(historyIndex + 1);
+            history.push({ json, action });
+            historyIndex = history.length - 1;
+          }
+          setError("");
+          notifyHistory();
+          return true;
+        } catch {
+          setError("The design could not be saved. Please undo and try again.");
+          return false;
+        }
+      };
+      const removePreviews = () => {
+        if (previews.length) c.remove(...previews);
+        previews = [];
+      };
+      const cancel = () => {
+        removePreviews();
+        if (draft) c.remove(draft);
+        draft = null;
+        drawing = false;
+        start = null;
+        points = [];
+        textPoints = [];
+        eraserPoints = [];
+        setPendingPoints(0);
+        c.requestRenderAll();
+      };
+      const preview = (object: FabricObject) => {
+        object.set({ selectable: false, evented: false, excludeFromExport: true });
+        previews.push(object);
+        c.add(object);
+        return object;
+      };
+      let selectedText: ColoredObject | null = null;
+      let handles: FabricObject[] = [];
+      let guide: FabricObject | null = null;
+      let hydrating: EditableTextSettings | null = null;
+      let lastTextProps: EditableTextSettings | null = null;
+      let draggingHandle = false;
+      let replacingText = false;
+      const readSettings = (): EditableTextSettings => {
+        const p = propsRef.current;
+        return {
+          textValue: p.textValue, textSizeMm: p.textSizeMm, textFont: p.textFont,
+          wordArtStyle: p.wordArtStyle, textSpacingMm: p.textSpacingMm,
+          textPathMode: p.textPathMode, textPathPointCount: p.textPathPointCount,
+          textShadowEnabled: p.textShadowEnabled, textShadowColor: p.textShadowColor,
+          textShadowOffsetMm: p.textShadowOffsetMm, color: p.color,
+        };
+      };
+      const textSettings = (data: EditableTextData): EditableTextSettings => {
+        const { points: _points, mmPerPixel: _mmPerPixel, ...settings } = data;
+        void _points; void _mmPerPixel;
+        return settings;
+      };
+      const sameTextSettings = (a: EditableTextSettings, b: EditableTextSettings) =>
+        (Object.keys(a) as (keyof EditableTextSettings)[]).every((key) => a[key] === b[key]);
+      const scenePoints = (object: ColoredObject): Point[] => {
+        const matrix = object.calcTransformMatrix();
+        return object.editableText!.points.map(([x, y]) => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), matrix);
+          return [point.x, point.y];
+        });
+      };
+      const createEditableText = (data: EditableTextData, scene: Point[]): ColoredObject => {
+        const fontSize = data.textSizeMm / data.mmPerPixel;
+        const bold = ["bold", "boldOutline", "boldItalic"].includes(data.wordArtStyle);
+        const italic = ["italic", "boldItalic"].includes(data.wordArtStyle);
+        const outlined = ["outline", "boldOutline"].includes(data.wordArtStyle);
+        const characters = textGraphemes(data.textValue);
+        const glyphs = characters.map((character) => new fabric.Text(character, {
+          fontSize, fontFamily: data.textFont, fontWeight: bold ? "bold" : "normal",
+          fontStyle: italic ? "italic" : "normal", fill: outlined ? null : data.color,
+          stroke: outlined ? data.color : null, strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
+          strokeLineJoin: "round", originX: "center", originY: "center",
+        }));
+        const path = data.textPathMode ? scene : [scene[0], scene[scene.length - 1]];
+        const placements = layoutSplineGlyphs(path, glyphs.map((glyph) => glyph.width), data.textSpacingMm / data.mmPerPixel);
+        const shadows: FabricObject[] = [];
+        glyphs.forEach((glyph, i) => {
+          const position = placements[i];
+          glyph.set({ left: position.x, top: position.y, angle: position.angle });
+          if (data.textShadowEnabled) {
+            const offset = data.textShadowOffsetMm / data.mmPerPixel;
+            shadows.push(new fabric.Text(characters[i], {
+              left: position.x + offset, top: position.y + offset, angle: position.angle,
+              fontSize, fontFamily: data.textFont, fontWeight: bold ? "bold" : "normal",
+              fontStyle: italic ? "italic" : "normal",
+              fill: outlined ? null : data.textShadowColor,
+              stroke: outlined ? data.textShadowColor : null,
+              strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
+              strokeLineJoin: "round", originX: "center", originY: "center",
+            }));
+          }
+        });
+        const group = new fabric.Group([...shadows, ...glyphs]) as ColoredObject;
+        const inverse = fabric.util.invertTransform(group.calcTransformMatrix());
+        group.editableText = { ...data, points: scene.map(([x, y]) => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), inverse);
+          return [point.x, point.y];
+        }) };
+        return group;
+      };
+      const removeTextControls = () => {
+        if (guide) c.remove(guide);
+        if (handles.length) c.remove(...handles);
+        guide = null;
+        handles = [];
+      };
+      const showTextControls = () => {
+        removeTextControls();
+        if (!selectedText?.editableText?.textPathMode || propsRef.current.tool !== "select" || locked) return;
+        const scene = scenePoints(selectedText);
+        guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
+          fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+          selectable: false, evented: false, excludeFromExport: true,
+        });
+        c.add(guide);
+        handles = scene.map(([x, y]) => new fabric.Circle({
+          left: x, top: y, radius: 7, originX: "center", originY: "center",
+          fill: "#FFFFFF", stroke: "#2563EB", strokeWidth: 2,
+          hasControls: false, hasBorders: false, excludeFromExport: true,
+          lockScalingX: true, lockScalingY: true, lockRotation: true,
+        }));
+        c.add(...handles);
+      };
+      const replaceText = (data: EditableTextData, scene: Point[], select: boolean) => {
+        if (!selectedText) return;
+        const index = c.getObjects().indexOf(selectedText);
+        const matrix = selectedText.calcTransformMatrix();
+        const inverse = fabric.util.invertTransform(matrix);
+        const local = scene.map(([x, y]): Point => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), inverse);
+          return [point.x, point.y];
+        });
+        const replacement = createEditableText(data, local);
+        fabric.util.applyTransformToObject(replacement, fabric.util.multiplyTransformMatrices(matrix, replacement.calcTransformMatrix()));
+        replacingText = true;
+        c.remove(selectedText);
+        selectedText = replacement;
+        c.insertAt(index, replacement);
+        if (select) c.setActiveObject(replacement);
+        replacingText = false;
+        replacement.setCoords();
+      };
+      const configure = () => {
+        const { tool, disabled } = propsRef.current;
+        if (configuredTool !== tool) {
+          cancel();
+          c.discardActiveObject();
+          removeTextControls();
+          selectedText = null;
+          hydrating = null;
+          configuredTool = tool;
+        }
+        const interactive = !locked && !disabled;
+        c.isDrawingMode = interactive && tool === "pencil";
+        c.selection = interactive && tool === "select";
+        c.skipTargetFind = !interactive || tool !== "select";
+        c.defaultCursor = tool === "select" ? "default" : "crosshair";
+        c.hoverCursor = tool === "select" ? "move" : "crosshair";
+        objects().forEach((object) => {
+          object.set({
+            selectable: interactive && tool === "select",
+            evented: interactive && tool === "select",
+          });
+        });
+        if (selectedText?.editableText && interactive && tool === "select") {
+          const settings = readSettings();
+          if (hydrating) {
+            if (sameTextSettings(settings, hydrating)) {
+              hydrating = null;
+              lastTextProps = settings;
+            }
+          } else if (lastTextProps && !sameTextSettings(settings, lastTextProps)) {
+            const previous = lastTextProps;
+            lastTextProps = settings;
+            const updated = { ...selectedText.editableText };
+            for (const key of Object.keys(settings) as (keyof EditableTextSettings)[]) {
+              if (settings[key] !== previous[key]) Object.assign(updated, { [key]: settings[key] });
+            }
+            if (updated.textValue.length <= 200 && updated.textValue.length > 0 &&
+                Number.isFinite(updated.textSizeMm) && updated.textSizeMm >= 2 && updated.textSizeMm <= 20 &&
+                Number.isFinite(updated.textSpacingMm) && updated.textSpacingMm >= -2 && updated.textSpacingMm <= 10 &&
+                Number.isFinite(updated.textShadowOffsetMm) && updated.textShadowOffsetMm >= 0 && updated.textShadowOffsetMm <= 5 &&
+                normalizeHex(updated.color) && normalizeHex(updated.textShadowColor)) {
+              let scene = scenePoints(selectedText);
+              if (scene.length !== updated.textPathPointCount) {
+                const old = scene;
+                scene = Array.from({ length: updated.textPathPointCount }, (_, i) => {
+                  const position = i * (old.length - 1) / (updated.textPathPointCount - 1);
+                  const a = old[Math.floor(position)], b = old[Math.ceil(position)];
+                  const t = position % 1;
+                  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                });
+              }
+              replaceText(updated, scene, true);
+              showTextControls();
+              commit("Edit text settings");
+            }
+          }
+        }
+        if (!c.freeDrawingBrush) c.freeDrawingBrush = new fabric.PencilBrush(c);
+        c.freeDrawingBrush.color = selectedColor();
+        c.freeDrawingBrush.width = width();
+        c.freeDrawingBrush.limitedToCanvasSize = false;
+        c.requestRenderAll();
+      };
+      const setLocked = (value: boolean) => {
+        locked = value;
+        setBusy(value);
+        propsRef.current.onBusyChange?.(value);
+        configure();
+        notifyHistory();
+      };
+      const getProjectCanvas = () => {
+        if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"])));
+        return validateProjectCanvas(result);
+      };
+      const loadProjectCanvas = async (input: unknown) => {
+        if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
+        // Clone before validation so the caller cannot mutate the data during loading.
+        const serialized = JSON.stringify(input);
+        if (!serialized || serialized.length > 12 * 1024 * 1024) throw new Error("Project canvas is too large.");
+        const data: unknown = JSON.parse(serialized);
+        validateProjectCanvas(data);
+        setLocked(true);
+        const staging = new fabric.StaticCanvas(document.createElement("canvas"), { width: WORKSPACE_SIZE, height: WORKSPACE_SIZE });
+        try {
+          await staging.loadFromJSON(data as Parameters<typeof staging.loadFromJSON>[0], undefined, { signal: abort.signal });
+          if (disposed) throw new Error("The drawing editor was closed.");
+          const serializedCount = (items: { objects?: unknown[] }[]): number =>
+            items.reduce((sum, item) => sum + 1 + (item.objects ? serializedCount(item.objects as { objects?: unknown[] }[]) : 0), 0);
+          const loadedCount = (items: ColoredObject[]): number =>
+            items.reduce((sum, item) => sum + 1 + (item.getObjects ? loadedCount(item.getObjects() as ColoredObject[]) : 0), 0);
+          if (serializedCount((data as { objects: { objects?: unknown[] }[] }).objects) !==
+              loadedCount(staging.getObjects() as ColoredObject[])) {
+            throw new Error("A project object could not be loaded.");
+          }
+          const incoming = staging.getObjects();
+          staging.remove(...incoming);
+          const previous = objects();
+          cancel();
+          c.discardActiveObject();
+          try {
+            c.remove(...previous);
+            c.add(...incoming);
+            configure();
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"]));
+            emit("Open project");
+            history.splice(0, history.length, { json, action: "Open project" });
+            historyIndex = 0;
+            setError("");
+          } catch (error) {
+            c.remove(...incoming);
+            c.add(...previous);
+            configure();
+            throw error;
+          }
+        } finally {
+          try { await staging.dispose(); } finally {
+            if (!disposed) setLocked(false);
+          }
+        }
+      };
+      const addImportedImage = async (image: HTMLCanvasElement, colors: string[], throughColor = false) => {
+        if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
+        if (!(image instanceof HTMLCanvasElement) || image.width < 1 || image.height < 1 ||
+            image.width > 2048 || image.height > 2048 || !Array.isArray(colors) || colors.length > 32 ||
+            colors.some((color) => !/^#[0-9a-f]{6}$/i.test(color)) ||
+            typeof throughColor !== "boolean") throw new Error("Invalid imported image.");
+        // Copy the pixels so later edits to the source canvas cannot change the design.
+        const copy = document.createElement("canvas");
+        copy.width = image.width;
+        copy.height = image.height;
+        const context = copy.getContext("2d");
+        if (!context) throw new Error("Canvas is unavailable.");
+        context.drawImage(image, 0, 0);
+        copy.toDataURL("image/png");
+        const object = new fabric.FabricImage(copy, {
+          left: SIZE / 2, top: SIZE / 2, originX: "center", originY: "center",
+          scaleX: Math.min(500 / image.width, 500 / image.height),
+          scaleY: Math.min(500 / image.width, 500 / image.height),
+        }) as ColoredObject;
+        object.coasterPalette = [...colors];
+        object.throughColor = throughColor;
+        c.discardActiveObject();
+        c.add(object);
+        try {
+          configure();
+          if (!commit("Import image")) throw new Error("The image could not be added.");
+        } catch (error) {
+          c.remove(object);
+          configure();
+          throw error;
+        }
+      };
+      const restore = async (direction: number) => {
+        if (locked || disposed || drawing || propsRef.current.disabled) return;
+        const next = historyIndex + direction;
+        if (next < 0 || next >= history.length) return;
+        cancel();
+        c.discardActiveObject();
+        const action = direction < 0 ? history[historyIndex].action : history[next].action;
+        setLocked(true);
+        try {
+          await c.loadFromJSON(history[next].json, undefined, { signal: abort.signal });
+          if (disposed) return;
+          historyIndex = next;
+          setError("");
+          emit(`${direction < 0 ? "Undo" : "Redo"}: ${action}`);
+        } catch {
+          if (!disposed) setError("History could not be restored. Your current design has been kept.");
+        } finally {
+          if (!disposed) setLocked(false);
+        }
+      };
+      const deleteSelection = () => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const active = c.getActiveObjects();
+        if (!active.length) return;
+        c.discardActiveObject();
+        c.remove(...active);
+        commit("Delete selection");
+      };
+      const clear = () => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        cancel();
+        c.discardActiveObject();
+        const design = objects();
+        if (!design.length) return;
+        c.remove(...design);
+        commit("Clear design");
+      };
+      const finishSpline = () => {
+        if (locked || propsRef.current.disabled || points.length < 5) return;
+        const path = new fabric.Path(splinePath(points), {
+          fill: null, stroke: gestureColor, strokeWidth: gestureSize,
+          strokeLineCap: "round", strokeLineJoin: "round",
+        });
+        cancel();
+        c.add(path);
+        configure();
+        commit("Draw spline");
+      };
+      const replaceRaster = (image: HTMLCanvasElement, colors: string[], action: string) => {
+        const context = image.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("Canvas is unavailable");
+        const data = context.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data;
+        const remaining = rasterPalette(data, colors);
+        const object = new fabric.FabricImage(image, {
+          left: -WORKSPACE_MARGIN, top: -WORKSPACE_MARGIN, originX: "left", originY: "top",
+        }) as ColoredObject;
+        object.coasterPalette = remaining;
+        c.discardActiveObject();
+        c.remove(...objects());
+        if (remaining.length) c.add(object);
+        configure();
+        commit(action);
+      };
+      const fill = (position: XY) => {
+        const image = raster();
+        const context = image.getContext("2d", { willReadFrequently: true });
+        if (!context) return;
+        const mask = document.createElement("canvas");
+        mask.width = mask.height = WORKSPACE_SIZE;
+        const maskContext = mask.getContext("2d");
+        if (!maskContext) return;
+        const boundary = shapePoints(propsRef.current.params);
+        maskContext.beginPath();
+        boundary.forEach((point, index) => {
+          const rasterPoint = sceneToWorkspace({ x: point[0], y: point[1] });
+          if (index === 0) maskContext.moveTo(rasterPoint.x, rasterPoint.y);
+          else maskContext.lineTo(rasterPoint.x, rasterPoint.y);
+        });
+        maskContext.closePath();
+        maskContext.fill();
+        const data = context.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE);
+        const shapeMask = maskContext.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data;
+        const fillMask = mergeFillMask(shapeMask, data.data);
+        const colors = palette();
+        const color = selectedColor();
+        if (floodFill(data, fillMask,
+          sceneToWorkspace(position), color,
+          normalizeHex(propsRef.current.params.supportColor) ?? "#202020", colors)) {
+          context.putImageData(data, 0, 0);
+          replaceRaster(image, [...colors, color], "Fill region");
+        }
+      };
+      const erase = () => {
+        if (!eraserPoints.length || !objects().length) return;
+        const image = raster();
+        const context = image.getContext("2d", { willReadFrequently: true });
+        if (!context) return;
+        const before = context.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data;
+        context.globalCompositeOperation = "destination-out";
+        context.strokeStyle = "#000";
+        context.fillStyle = "#000";
+        context.lineWidth = gestureSize;
+        context.lineCap = context.lineJoin = "round";
+        context.beginPath();
+        const eraserStart = sceneToWorkspace(eraserPoints[0]);
+        context.moveTo(eraserStart.x, eraserStart.y);
+        eraserPoints.slice(1).map(sceneToWorkspace).forEach(({ x, y }) => context.lineTo(x, y));
+        context.stroke();
+        context.beginPath();
+        context.arc(eraserStart.x, eraserStart.y, gestureSize / 2, 0, Math.PI * 2);
+        context.fill();
+        context.globalCompositeOperation = "source-over";
+        const after = context.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data;
+        if (after.some((value, i) => value !== before[i])) {
+          replaceRaster(image, palette(), "Erase region");
+        }
+      };
+      const showSpline = (hover?: XY) => {
+        removePreviews();
+        const visiblePoints = hover ? [...points, hover] : points;
+        if (visiblePoints.length > 1) preview(new fabric.Path(splinePath(visiblePoints), {
+          fill: null, stroke: gestureColor, strokeWidth: gestureSize,
+          strokeLineCap: "round", strokeLineJoin: "round", opacity: 0.75,
+        }));
+        points.forEach(({ x, y }) => preview(new fabric.Circle({
+          left: x, top: y, originX: "center", originY: "center",
+          radius: 4, fill: gestureColor, stroke: "#FFFFFF", strokeWidth: 1,
+        })));
+        c.requestRenderAll();
+      };
+      const down = ({ e }: TPointerEventInfo<TPointerEvent>) => {
+        if (locked || propsRef.current.disabled) return;
+        const { tool } = propsRef.current;
+        if ("button" in e && e.button !== 0) {
+          if (e.button === 2 && tool === "spline") finishSpline();
+          return;
+        }
+        if (tool === "select") return;
+        if (tool === "pencil") {
+          drawing = true;
+          return;
+        }
+        const point = c.getScenePoint(e);
+        if (point.x < -WORKSPACE_MARGIN || point.y < -WORKSPACE_MARGIN ||
+            point.x >= SIZE + WORKSPACE_MARGIN || point.y >= SIZE + WORKSPACE_MARGIN) return;
+        setError("");
+        if (tool === "fill") {
+          try { fill(point); } catch { setError("The region could not be filled. Please try again."); }
+          return;
+        }
+        if (tool === "text") {
+          const value = propsRef.current.textValue;
+          if (!value.trim() || value.length > 200) {
+            setError("Enter text of up to 200 characters in the Text settings first.");
+            return;
+          }
+          const settings = propsRef.current;
+          if (!Number.isFinite(settings.textSizeMm) || settings.textSizeMm < 2 || settings.textSizeMm > 20) {
+            setError("Text size must be between 2 and 20 mm.");
+            return;
+          }
+          if (!Number.isFinite(settings.textSpacingMm) || settings.textSpacingMm < -2 || settings.textSpacingMm > 10 ||
+              !Number.isFinite(settings.textShadowOffsetMm) || settings.textShadowOffsetMm < 0 || settings.textShadowOffsetMm > 5 ||
+              !normalizeHex(settings.textShadowColor) || ![3, 4, 5].includes(settings.textPathPointCount)) {
+            setError("Check the text spacing, shadow, and control point settings.");
+            return;
+          }
+          if (settings.curvedText && !settings.textPathMode &&
+              (!Number.isFinite(settings.textInsetMm) || settings.textInsetMm < 0 || settings.textInsetMm > 20)) {
+            setError("Text inset must be between 0 and 20 mm.");
+            return;
+          }
+          const mmPerPixel = Math.max(settings.params.diameter,
+            settings.params.shape === "roundedRect" ? settings.params.height : settings.params.diameter) / SIZE;
+          const fontSize = settings.textSizeMm / mmPerPixel;
+          const fill = selectedColor();
+          const bold = settings.wordArtStyle === "bold" || settings.wordArtStyle === "boldOutline" || settings.wordArtStyle === "boldItalic";
+          const italic = settings.wordArtStyle === "italic" || settings.wordArtStyle === "boldItalic";
+          const outlined = settings.wordArtStyle === "outline" || settings.wordArtStyle === "boldOutline";
+          const textStyle = {
+            fontWeight: bold ? "bold" as const : "normal" as const,
+            fontStyle: italic ? "italic" as const : "normal" as const,
+            fill: outlined ? null : fill,
+            stroke: outlined ? fill : null,
+            strokeWidth: outlined ? Math.max(1, fontSize * 0.08) : 0,
+            strokeLineJoin: "round" as const,
+          };
+          let object: FabricObject;
+          if (settings.textPathMode) {
+            textPoints.push([point.x, point.y]);
+            setPendingPoints(textPoints.length);
+            if (textPoints.length < settings.textPathPointCount) {
+              removePreviews();
+              if (textPoints.length > 1) preview(new fabric.Polyline(sampleTextSpline(textPoints).map(([x, y]) => ({ x, y })), {
+                fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+              }));
+              textPoints.forEach(([x, y]) => preview(new fabric.Circle({
+                left: x, top: y, radius: 5, originX: "center", originY: "center", fill: "#2563EB",
+              })));
+              c.requestRenderAll();
+              return;
+            }
+            const data = { ...readSettings(), points: textPoints, mmPerPixel };
+            object = createEditableText(data, textPoints);
+            cancel();
+          } else if (settings.curvedText) {
+            const characters = textGraphemes(value.replace(/\s+/g, " "));
+            const glyphs = characters.map((character) => new fabric.Text(character, {
+              fontSize, fontFamily: settings.textFont, ...textStyle,
+              originX: "center", originY: "center",
+            }));
+            const layout = layoutGlyphs(
+              upperEdgePath(shapePoints(settings.params)),
+              glyphs.map((glyph) => glyph.width),
+              [point.x, point.y],
+              (settings.textInsetMm + settings.textSizeMm / 2) / mmPerPixel,
+              settings.textSpacingMm / mmPerPixel,
+            );
+            if (!layout) {
+              setError("This text is too long to fit along the top edge. Try a smaller size or shorter text.");
+              return;
+            }
+            glyphs.forEach((glyph, index) => glyph.set({
+              left: layout[index].x,
+              top: layout[index].y,
+              angle: layout[index].angle,
+            }));
+            const shadows = settings.textShadowEnabled ? characters.map((character, index) => new fabric.Text(character, {
+              ...textStyle, fontSize, fontFamily: settings.textFont,
+              fill: outlined ? null : settings.textShadowColor,
+              stroke: outlined ? settings.textShadowColor : null,
+              left: layout[index].x + settings.textShadowOffsetMm / mmPerPixel,
+              top: layout[index].y + settings.textShadowOffsetMm / mmPerPixel,
+              angle: layout[index].angle, originX: "center", originY: "center",
+            })) : [];
+            object = new fabric.Group([...shadows, ...glyphs]);
+          } else {
+            const scene = straightTextPoints([point.x, point.y], settings.textPathPointCount);
+            object = createEditableText({ ...readSettings(), points: scene, mmPerPixel }, scene);
+          }
+          c.add(object);
+          configure();
+          commit(settings.textPathMode || settings.curvedText ? "Place curved text" : "Place text");
+          return;
+        }
+        if (tool === "stamp") {
+          const object = createStampObject(
+            fabric,
+            propsRef.current.stamp,
+            selectedColor(),
+            propsRef.current.stampSize,
+            propsRef.current.params.diameter,
+          );
+          object.set({ left: point.x, top: point.y, originX: "center", originY: "center" });
+          object.setCoords();
+          c.add(object);
+          configure();
+          commit("Place stamp");
+          return;
+        }
+        if (tool === "spline") {
+          if (!points.length) {
+            gestureColor = selectedColor();
+            gestureSize = width();
+          }
+          points.push({ x: point.x, y: point.y });
+          setPendingPoints(points.length);
+          showSpline();
+          return;
+        }
+        if (tool === "line" && start) {
+          const first = start;
+          cancel();
+          c.add(new fabric.Line([first.x, first.y, point.x, point.y], {
+            stroke: gestureColor, strokeWidth: gestureSize, strokeLineCap: "round",
+          }));
+          configure();
+          commit("Draw line");
+          return;
+        }
+        gestureColor = selectedColor();
+        gestureSize = width();
+        start = { x: point.x, y: point.y };
+        if (tool === "eraser") {
+          drawing = true;
+          eraserPoints = [start];
+        } else if (tool === "line") {
+          preview(new fabric.Line([point.x, point.y, point.x, point.y], {
+            stroke: gestureColor, strokeWidth: gestureSize, strokeLineCap: "round",
+          }));
+          setPendingPoints(1);
+        } else {
+          drawing = true;
+          draft = tool === "rect"
+            ? new fabric.Rect({ left: point.x, top: point.y, originX: "left", originY: "top",
+              width: 0, height: 0, fill: gestureColor, strokeWidth: 0 })
+            : new fabric.Circle({ left: point.x, top: point.y, originX: "left", originY: "top",
+              radius: 0, fill: gestureColor, strokeWidth: 0 });
+          draft.set({ selectable: false, evented: false, excludeFromExport: true });
+          c.add(draft);
+        }
+      };
+      const move = ({ e }: TPointerEventInfo<TPointerEvent>) => {
+        if (locked || propsRef.current.disabled) return;
+        const { tool } = propsRef.current;
+        const raw = c.getScenePoint(e);
+        const point = {
+          x: Math.max(-WORKSPACE_MARGIN, Math.min(SIZE + WORKSPACE_MARGIN, raw.x)),
+          y: Math.max(-WORKSPACE_MARGIN, Math.min(SIZE + WORKSPACE_MARGIN, raw.y)),
+        };
+        if (tool === "spline" && points.length) showSpline(point);
+        if (!start) return;
+        if (tool === "line") {
+          const line = previews[0] as InstanceType<typeof fabric.Line> | undefined;
+          line?.set({ x2: point.x, y2: point.y });
+        } else if (tool === "eraser" && drawing) {
+          eraserPoints.push(point);
+          removePreviews();
+          preview(new fabric.Path(
+            `M ${eraserPoints.map(({ x, y }) => `${x} ${y}`).join(" L ")}`,
+            { fill: null, stroke: "#FFFFFF", strokeWidth: gestureSize, opacity: 0.55,
+              strokeLineCap: "round", strokeLineJoin: "round" },
+          ));
+        } else if (draft && drawing) {
+          const dx = point.x - start.x;
+          const dy = point.y - start.y;
+          if (draft instanceof fabric.Rect) {
+            draft.set({
+              left: Math.min(start.x, point.x), top: Math.min(start.y, point.y),
+              width: Math.abs(dx), height: Math.abs(dy),
+            });
+          } else if (draft instanceof fabric.Circle) {
+            const diameter = Math.max(Math.abs(dx), Math.abs(dy));
+            draft.set({
+              left: dx < 0 ? start.x - diameter : start.x,
+              top: dy < 0 ? start.y - diameter : start.y,
+              radius: diameter / 2,
+            });
+          }
+        }
+        c.requestRenderAll();
+      };
+      const up = () => {
+        if (locked || propsRef.current.disabled || !drawing) return;
+        drawing = false;
+        if (propsRef.current.tool === "eraser") {
+          removePreviews();
+          try { erase(); } catch { setError("The region could not be erased. Please try again."); }
+        } else if (draft) {
+          if (draft.width > 0.5 && draft.height > 0.5) {
+            draft.excludeFromExport = false;
+            draft.setCoords();
+            draft = null;
+            configure();
+            commit(propsRef.current.tool === "rect" ? "Draw rectangle" : "Draw circle");
+          } else {
+            c.remove(draft);
+          }
+        }
+        draft = null;
+        start = null;
+        eraserPoints = [];
+        c.requestRenderAll();
+      };
+      const pathCreated = () => {
+        configure();
+        commit("Draw pencil stroke");
+      };
+      const modified = ({ target }: { target: FabricObject }) => {
+        if (!handles.includes(target)) commit("Transform selection");
+      };
+      const selectionChanged = () => {
+        if (replacingText) return;
+        const active = c.getActiveObject() as ColoredObject | undefined;
+        if (active && handles.includes(active)) {
+          draggingHandle = true;
+          return;
+        }
+        draggingHandle = false;
+        if (active?.editableText) {
+          if (selectedText === active) return;
+          selectedText = active;
+          hydrating = textSettings(active.editableText);
+          lastTextProps = null;
+          showTextControls();
+          propsRef.current.onTextSelectionChange?.(hydrating);
+          if (!propsRef.current.onTextSelectionChange || sameTextSettings(readSettings(), hydrating)) {
+            hydrating = null;
+            lastTextProps = readSettings();
+          }
+        } else {
+          const hadText = !!selectedText;
+          selectedText = null;
+          hydrating = null;
+          lastTextProps = null;
+          removeTextControls();
+          if (hadText) propsRef.current.onTextSelectionChange?.(null);
+        }
+      };
+      const moving = ({ target }: { target: FabricObject }) => {
+        if (!selectedText?.editableText) return;
+        const index = handles.indexOf(target);
+        if (index >= 0) {
+          const scene = scenePoints(selectedText);
+          scene[index] = [target.left, target.top];
+          replaceText(selectedText.editableText, scene, false);
+          if (guide) c.remove(guide);
+          guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
+            fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+            selectable: false, evented: false, excludeFromExport: true,
+          });
+          c.add(guide);
+        } else if (target === selectedText) {
+          const scene = scenePoints(selectedText);
+          handles.forEach((handle, i) => { handle.set({ left: scene[i][0], top: scene[i][1] }); handle.setCoords(); });
+          if (guide) c.remove(guide);
+          guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
+            fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+            selectable: false, evented: false, excludeFromExport: true,
+          });
+          c.add(guide);
+        }
+      };
+      const handleUp = () => {
+        if (!draggingHandle || !selectedText) return;
+        draggingHandle = false;
+        replacingText = true;
+        c.setActiveObject(selectedText);
+        replacingText = false;
+        showTextControls();
+        commit("Move text control point");
+      };
+      const textChanged = () => commit("Edit text");
+      const contextMenu = (event: Event) => event.preventDefault();
+      const keyDown = (event: KeyboardEvent) => {
+        if (propsRef.current.disabled) return;
+        const target = event.target;
+        if (target instanceof Element &&
+            target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        if (event.altKey) return;
+        const key = event.key.toLowerCase();
+        if (key === "escape") {
+          event.preventDefault();
+          if (!locked) cancel();
+        } else if (key === "z" || key === "y") {
+          event.preventDefault();
+          void restore(key === "y" || event.shiftKey ? 1 : -1);
+        } else if (key === "delete" || key === "backspace") {
+          event.preventDefault();
+          deleteSelection();
+        } else if (key === "c" && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          clear();
+        }
+      };
+      c.on("mouse:down", down);
+      c.on("mouse:move", move);
+      c.on("mouse:up", up);
+      c.on("path:created", pathCreated);
+      c.on("object:modified", modified);
+      c.on("object:moving", moving);
+      c.on("object:scaling", moving);
+      c.on("object:rotating", moving);
+      c.on("selection:created", selectionChanged);
+      c.on("selection:updated", selectionChanged);
+      c.on("selection:cleared", selectionChanged);
+      c.on("mouse:up", handleUp);
+      c.on("text:changed", textChanged);
+      c.upperCanvasEl.addEventListener("contextmenu", contextMenu);
+      window.addEventListener("keydown", keyDown);
+      controllerRef.current = {
+        undo: () => { void restore(-1); },
+        redo: () => { void restore(1); },
+        clear, deleteSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage,
+      };
+      configure();
+      setReady(true);
+      emit("Empty design");
+      notifyHistory();
+      cleanup = () => {
+        if (locked) propsRef.current.onBusyChange?.(false);
+        window.removeEventListener("keydown", keyDown);
+        c.upperCanvasEl.removeEventListener("contextmenu", contextMenu);
+        c.off("mouse:down", down);
+        c.off("mouse:move", move);
+        c.off("mouse:up", up);
+        c.off("path:created", pathCreated);
+        c.off("object:modified", modified);
+        c.off("object:moving", moving);
+        c.off("object:scaling", moving);
+        c.off("object:rotating", moving);
+        c.off("selection:created", selectionChanged);
+        c.off("selection:updated", selectionChanged);
+        c.off("selection:cleared", selectionChanged);
+        c.off("mouse:up", handleUp);
+        c.off("text:changed", textChanged);
+      };
+    }).catch(() => {
+      if (!disposed) setError("The drawing editor could not be loaded. Please reload the page.");
+    });
+
+    return () => {
+      disposed = true;
+      abort.abort();
+      cleanup();
+      controllerRef.current = null;
+      if (canvas) void canvas.dispose().catch(() => {});
+      host.replaceChildren();
+    };
+  }, []);
+
+  return (
+    <div className="w-full min-w-0 space-y-3" style={{ width: "100%", minWidth: 0 }}>
+      <div
+        className="relative mx-auto aspect-square w-full max-w-[800px] overflow-hidden rounded-xl border border-slate-300"
+        style={{ backgroundColor: "#e5e7eb", backgroundImage: "conic-gradient(#cbd5e1 25%, transparent 0 50%, #cbd5e1 0 75%, transparent 0)", backgroundSize: "20px 20px" }}
+        aria-label="Coaster design canvas"
+        aria-busy={busy || !ready}
+      >
+        <svg viewBox={`${-WORKSPACE_MARGIN} ${-WORKSPACE_MARGIN} ${WORKSPACE_SIZE} ${WORKSPACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+          <polygon points={outline} fill={props.params.supportColor} />
+        </svg>
+        <div ref={hostRef} className="absolute inset-0" style={{ pointerEvents: busy || props.disabled ? "none" : "auto" }} />
+        <svg viewBox={`${-WORKSPACE_MARGIN} ${-WORKSPACE_MARGIN} ${WORKSPACE_SIZE} ${WORKSPACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+          <polygon points={outline} fill="none" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="7 5" />
+          <polygon points={outline} fill="none" stroke="#334155" strokeWidth="1" strokeDasharray="7 5" strokeDashoffset="7" />
+        </svg>
+        {(!ready || busy) && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center bg-slate-900/30 text-sm font-medium text-white">
+            {busy ? "Restoring design…" : "Loading editor…"}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+        <p aria-live="polite">{hints[props.tool]} {pendingPoints > 0 ? `(${pendingPoints} point${pendingPoints === 1 ? "" : "s"})` : ""}</p>
+        {props.tool === "spline" && (
+          <button type="button" disabled={busy || props.disabled || pendingPoints < 5}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            onClick={() => controllerRef.current?.finishSpline()}>
+            Finish spline
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+    </div>
+  );
+});
+
+export default CoasterCanvas;
