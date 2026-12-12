@@ -11,8 +11,8 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
   const [bottom, setBottom] = useState(false);
   const mirrored = params.mirrorImage !== (bottom && params.doubleSided);
   const throughMirrored = params.mirrorImage !== bottom;
-  const frontImage = snapshot?.surfaceImage ?? snapshot?.image;
-  const backImage = snapshot?.back ? snapshot.back.surfaceImage ?? snapshot.back.image : frontImage;
+  const frontImage = snapshot?.image;
+  const backImage = snapshot?.back ? snapshot.back.image : snapshot?.surfaceOnlyImage ?? frontImage;
   const surfaceImage = bottom && params.doubleSided ? backImage : frontImage;
   const backThroughImage = params.doubleSided ? snapshot?.back?.throughColorImage : undefined;
   const undersideView = bottom && params.doubleSided && !!snapshot?.back;
@@ -37,7 +37,7 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
         </defs>
         <rect x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN + 13} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} fill="#a5a29b" mask={`url(#${mask})`} />
         <rect x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} fill={params.supportColor} mask={`url(#${mask})`} />
-        {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
+        {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={!throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
         {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
         {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={mirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
         <polygon points={points} fill="none" stroke="#181813" strokeOpacity=".15" strokeWidth="2" />

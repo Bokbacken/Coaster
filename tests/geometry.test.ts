@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import ManifoldModule from "manifold-3d";
-import { footprintArea, meshFromRaster, physicalScale, polygonHeight, polygonWithHeight, roundingIsLimited, shapePoints, starDepthLimits, unlockedPolygon } from "../app/utils/geometry.ts";
+import { drawingShapePoints, footprintArea, meshFromRaster, physicalScale, polygonHeight, polygonWithHeight, roundingIsLimited, shapePoints, starDepthLimits, unlockedPolygon } from "../app/utils/geometry.ts";
 import { generateCoaster3MF } from "../app/utils/generate3mf.ts";
 import JSZip from "jszip";
 import { validateParams } from "../app/utils/validators.ts";
@@ -21,6 +21,44 @@ function toSolid(mesh: ColorMesh) {
     numProp: 3, vertProperties: new Float32Array(mesh.vertices), triVerts: new Uint32Array(mesh.triangles),
   }));
 }
+
+test("dragged polygon and star preserve physical shape parameters and drag direction", () => {
+  const shape = { ...defaults, shape: "polygon" as const, polygonEqualSides: false, outerCornerRadius: 2, compensateRounding: true };
+  const actual = drawingShapePoints(shape, [200, 200], [80, 140], 0.25);
+  const reference = { ...shape, diameter: 30, height: 15 };
+  const expected = shapePoints(reference);
+  assert.equal(actual.length, expected.length);
+  const scale = physicalScale(reference) / (DESIGN_SIZE * 0.25);
+  for (let i = 1; i < actual.length; i++) {
+    assert(Math.abs((actual[i][0] - actual[0][0]) - (expected[i][0] - expected[0][0]) * scale) < 1e-5);
+    assert(Math.abs((actual[i][1] - actual[0][1]) - (expected[i][1] - expected[0][1]) * scale) < 1e-5);
+  }
+  assert(Math.abs(Math.max(...actual.map(([x]) => x)) - 200) < 1e-5);
+  assert(Math.abs(Math.max(...actual.map(([, y]) => y)) - 200) < 1e-5);
+  for (const depth of [-1, 0, 5]) {
+    const star = { ...shape, shape: "star" as const, starDepth: depth, innerCornerRadius: 1 };
+    assert(drawingShapePoints(star, [0, 0], [200, 200], 0.25).length >= 5);
+  }
+  assert.deepEqual(drawingShapePoints({ ...shape, shape: "star", starDepth: 100 }, [0, 0], [10, 10], 0.25), []);
+});
+
+test("composited face artwork preserves through-image layer priority in physical slabs", async () => {
+  const width = 16, through = new Uint8ClampedArray(width * width * 4);
+  const face = new Uint8ClampedArray(through.length), back = new Uint8ClampedArray(through.length);
+  through.set([255, 0, 0, 255], (7 * width + 6) * 4);
+  for (const above of [false, true]) {
+    face.set(above ? [0, 0, 255, 255] : [255, 0, 0, 255], (7 * width + 6) * 4);
+    back.set([0, 255, 0, 255], (7 * width + 9) * 4);
+    const settings = { ...params, shape: "circle" as const, extendBase: false };
+    const meshes = await meshFromRaster(face, width, width, ["#FF0000", "#0000FF"], settings, manifold,
+      { pixels: through, colors: ["#FF0000"] }, { pixels: back, colors: ["#00FF00"] });
+    const pixelArea = (settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / width) ** 2;
+    for (const [color, thickness] of [["#FF0000", settings.totalThickness - settings.colorDepth - (above ? settings.colorDepth : 0)], ["#00FF00", settings.colorDepth], ...(above ? [["#0000FF", settings.colorDepth] as const] : [])] as const) {
+      const solid = toSolid(meshes.find((mesh) => mesh.color === color)!);
+      try { assert(Math.abs(solid.volume() - pixelArea * thickness) < 0.01); } finally { solid.delete(); }
+    }
+  }
+});
 
 test("independent faces and through layers remain disjoint, watertight and correctly mirrored", async () => {
   const width = 16, front = new Uint8ClampedArray(width * width * 4);

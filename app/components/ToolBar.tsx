@@ -4,7 +4,7 @@ const tools: { id: Tool; icon: string; label: string; hint: string }[] = [
   { id: "select", icon: "↖", label: "Select", hint: "Move, resize and rotate objects" },
   { id: "pencil", icon: "✎", label: "Pencil", hint: "Draw freehand" },
   { id: "line", icon: "╱", label: "Line", hint: "Click two endpoints" },
-  { id: "rect", icon: "□", label: "Rectangle", hint: "Drag to draw a rectangle" },
+  { id: "polygon", icon: "⬡", label: "Polygon / star", hint: "Drag to draw a polygon or star" },
   { id: "circle", icon: "○", label: "Circle", hint: "Drag to draw a circle" },
   { id: "spline", icon: "〰", label: "Spline", hint: "Click at least 5 points, right-click to finish" },
   { id: "fill", icon: "◕", label: "Fill", hint: "Fill a connected color region" },

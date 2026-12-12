@@ -2,11 +2,11 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
-import { physicalScale, shapePoints } from "../utils/geometry";
+import { drawingShapePoints, physicalScale, shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
-import type { CanvasHandle, CoasterParams, DesignSnapshot, FontChoice, Stamp, Tool, WordArtStyle } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, Stamp, Tool, WordArtStyle } from "../utils/types";
 import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
@@ -16,6 +16,8 @@ export interface Props {
   tool: Tool;
   color: string;
   brushSize: number;
+  drawingShape: DrawingShapeSettings;
+  oppositeThroughImage?: string;
   stamp: Stamp;
   stampSize: number;
   textValue: string;
@@ -31,6 +33,7 @@ export interface Props {
   textShadowColor: string;
   textShadowOffsetMm: number;
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
+  onSingleSelectionChange?: (selected: boolean) => void;
   disabled?: boolean;
   active?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
@@ -48,7 +51,7 @@ const hints: Record<Tool, string> = {
   select: "Select an object to move, resize, or rotate it. Delete removes the selection.",
   pencil: "Drag to draw. Z undoes; Y redoes.",
   line: "Click the start and end of your line. Escape cancels.",
-  rect: "Drag to draw a filled rectangle.",
+  polygon: "Drag to draw a filled polygon or star using the shape settings.",
   circle: "Drag to draw a filled circle.",
   spline: "Click at least 5 points, then right-click or choose Finish spline. Escape cancels.",
   fill: "Click a connected color region in the workspace. Fill flattens the design; undo restores objects.",
@@ -72,6 +75,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     redo: () => controllerRef.current?.redo(),
     clear: () => controllerRef.current?.clear(),
     deleteSelection: () => controllerRef.current?.deleteSelection(),
+    moveSelection: (direction) => controllerRef.current?.moveSelection(direction),
     getProjectCanvas: () => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
       return controllerRef.current.getProjectCanvas();
@@ -183,7 +187,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           image: exportRaster().toDataURL("image/png"),
           colors: palette(),
           ...(through.length ? {
-            surfaceImage: exportRaster((object) => !object.throughColor).toDataURL("image/png"),
+            // The face slab uses the composited stack; the full through raster still fills the core.
+            surfaceImage: exportRaster().toDataURL("image/png"),
+            surfaceOnlyImage: exportRaster((object) => !object.throughColor).toDataURL("image/png"),
             throughColorImage: exportRaster((object) => !!object.throughColor).toDataURL("image/png"),
             throughColorColors: [...new Set(through.flatMap((object) => (object as ColoredObject).coasterPalette ?? []))],
           } : {}),
@@ -526,6 +532,21 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.remove(...active);
         commit("Delete selection");
       };
+      const moveSelection = (direction: -1 | 1) => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const active = c.getActiveObjects();
+        if (active.length !== 1 || active[0].excludeFromExport) return;
+        const stack = objects();
+        const index = stack.indexOf(active[0]);
+        const neighbor = stack[index + direction];
+        if (index < 0 || !neighbor) return;
+        removeTextControls();
+        const target = c.getObjects().indexOf(neighbor);
+        c.moveObjectTo(active[0], target);
+        showTextControls();
+        c.requestRenderAll();
+        commit(direction > 0 ? "Move layer forward" : "Move layer backward");
+      };
       const clear = () => {
         if (locked || drawing || propsRef.current.disabled) return;
         cancel();
@@ -790,9 +811,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           setPendingPoints(1);
         } else {
           drawing = true;
-          draft = tool === "rect"
-            ? new fabric.Rect({ left: point.x, top: point.y, originX: "left", originY: "top",
-              width: 0, height: 0, fill: gestureColor, strokeWidth: 0 })
+          draft = tool === "polygon"
+            ? new fabric.Path("M 0 0", { fill: gestureColor, strokeWidth: 0 })
             : new fabric.Circle({ left: point.x, top: point.y, originX: "left", originY: "top",
               radius: 0, fill: gestureColor, strokeWidth: 0 });
           draft.set({ selectable: false, evented: false, excludeFromExport: true });
@@ -823,11 +843,13 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         } else if (draft && drawing) {
           const dx = point.x - start.x;
           const dy = point.y - start.y;
-          if (draft instanceof fabric.Rect) {
-            draft.set({
-              left: Math.min(start.x, point.x), top: Math.min(start.y, point.y),
-              width: Math.abs(dx), height: Math.abs(dy),
-            });
+          if (tool === "polygon") {
+            const vertices = drawingShapePoints(propsRef.current.drawingShape, [start.x, start.y], [point.x, point.y], physicalScale(propsRef.current.params) / SIZE);
+            c.remove(draft);
+            draft = vertices.length ? new fabric.Path(`M ${vertices.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`, {
+              fill: gestureColor, strokeWidth: 0, selectable: false, evented: false, excludeFromExport: true,
+            }) : new fabric.Path("M 0 0", { fill: gestureColor, selectable: false, evented: false, excludeFromExport: true });
+            c.add(draft);
           } else if (draft instanceof fabric.Circle) {
             const diameter = Math.max(Math.abs(dx), Math.abs(dy));
             draft.set({
@@ -851,9 +873,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             draft.setCoords();
             draft = null;
             configure();
-            commit(propsRef.current.tool === "rect" ? "Draw rectangle" : "Draw circle");
+            commit(propsRef.current.tool === "polygon" ? "Draw polygon or star" : "Draw circle");
           } else {
             c.remove(draft);
+            if (propsRef.current.tool === "polygon") setError("Shape is too small for the selected point depth, or its settings are invalid.");
           }
         }
         draft = null;
@@ -870,6 +893,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const selectionChanged = () => {
         if (replacingText) return;
+        const selected = c.getActiveObjects();
+        propsRef.current.onSingleSelectionChange?.(selected.length === 1 && !selected[0].excludeFromExport);
         const active = c.getActiveObject() as ColoredObject | undefined;
         if (active && handles.includes(active)) {
           draggingHandle = true;
@@ -970,7 +995,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       controllerRef.current = {
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
-        clear, deleteSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage,
+        clear, deleteSelection, moveSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage,
       };
       configure();
       setReady(true);
@@ -1020,6 +1045,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       >
         <svg viewBox={`${-WORKSPACE_MARGIN} ${-WORKSPACE_MARGIN} ${WORKSPACE_SIZE} ${WORKSPACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
           <polygon points={outline} fill={props.params.supportColor} />
+          {props.params.doubleSided && props.oppositeThroughImage && <image href={props.oppositeThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform="translate(600 0) scale(-1 1)" />}
         </svg>
         <div ref={hostRef} className="absolute inset-0" style={{ pointerEvents: busy || props.disabled ? "none" : "auto" }} />
         <svg viewBox={`${-WORKSPACE_MARGIN} ${-WORKSPACE_MARGIN} ${WORKSPACE_SIZE} ${WORKSPACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">

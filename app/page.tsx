@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import MenuBar from "./components/MenuBar";
 import ToolBar from "./components/ToolBar";
-import { defaults, type CanvasHandle, type DesignSnapshot, type FontChoice, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
+import { defaults, type CanvasHandle, type DesignSnapshot, type DrawingShapeSettings, type FontChoice, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
@@ -22,6 +22,7 @@ export default function Home() {
   const [tool, setTool] = useState<Tool>("pencil");
   const [color, setColor] = useState("#DC2626");
   const [brushSize, setBrushSize] = useState(12);
+  const [drawingShape, setDrawingShape] = useState<DrawingShapeSettings>({ shape: "polygon", polygonSides: 6, polygonEqualSides: true, compensateRounding: false, starPoints: 5, starDepth: 0, innerCornerRadius: 0, outerCornerRadius: 0 });
   const [stamp, setStamp] = useState<Stamp>("heart");
   const [stampSize, setStampSize] = useState(100);
   const [textValue, setTextValue] = useState("Coaster Studio");
@@ -39,6 +40,7 @@ export default function Home() {
   const [textSelected, setTextSelected] = useState(false);
   const [snapshots, setSnapshots] = useState<[DesignSnapshot | null, DesignSnapshot | null]>([null, null]);
   const [histories, setHistories] = useState<[[boolean, boolean], [boolean, boolean]]>([[false, false], [false, false]]);
+  const [singleSelections, setSingleSelections] = useState<[boolean, boolean]>([false, false]);
   const [side, setSide] = useState<0 | 1>(0);
   const [hasBack, setHasBack] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -147,8 +149,10 @@ export default function Home() {
           <label htmlFor="text-shadow-offset">Shadow offset</label>
           <input id="text-shadow-offset" type="number" min={0.1} max={5} step={0.1} value={textShadowOffsetMm} onChange={(event) => setTextShadowOffsetMm(Number(event.target.value))} /><span>mm</span>
         </>}
-        <label className="text-toggle"><input type="checkbox" checked={textPathMode} onChange={(event) => { setTextPathMode(event.target.checked); if (event.target.checked) setCurvedText(false); }} /><span>Curve with control points</span></label>
-        {textPathMode && <><label htmlFor="text-path-points">Control points</label><select id="text-path-points" value={textPathPointCount} onChange={(event) => setTextPathPointCount(Number(event.target.value) as 3 | 4 | 5)}><option value={3}>3</option><option value={4}>4</option><option value={5}>5</option></select></>}
+        <div className="curve-controls">
+          <label className="text-toggle"><input type="checkbox" checked={textPathMode} onChange={(event) => { setTextPathMode(event.target.checked); if (event.target.checked) setCurvedText(false); }} /><span>Curve with control points</span></label>
+          {textPathMode && <><label htmlFor="text-path-points">Control points</label><select id="text-path-points" value={textPathPointCount} onChange={(event) => setTextPathPointCount(Number(event.target.value) as 3 | 4 | 5)}><option value={3}>3</option><option value={4}>4</option><option value={5}>5</option></select></>}
+        </div>
         <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => { setCurvedText(event.target.checked); if (event.target.checked) setTextPathMode(false); }} /><span>Follow coaster top edge</span></label>
         {curvedText && <><label htmlFor="text-inset">Gap from edge</label><input id="text-inset" type="number" min={0} max={20} step={0.5} value={textInsetMm} onChange={(event) => setTextInsetMm(Number(event.target.value))} /><span>mm</span></>}
         <span className="text-help">{textSelected ? "Editing selected text. Scaling also scales its size, spacing and shadow offset; values shown are before scaling." : textPathMode ? `Click ${textPathPointCount} points on the canvas to shape the text.` : curvedText ? "Gap is measured from the outside of the letters." : "Click the canvas to place text."}</span>
@@ -163,6 +167,17 @@ export default function Home() {
             <div className="control-section">
               <label className="range-label" htmlFor="brush-size">Brush width <output>{brushSize} px</output></label>
               <input id="brush-size" type="range" min="2" max="60" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
+            </div>
+            <div className="control-section">
+              <h3>Polygon / star drawing</h3>
+              <label className="number-control">Shape<select aria-label="Drawing shape" value={drawingShape.shape} onChange={(event) => setDrawingShape({ ...drawingShape, shape: event.target.value as "polygon" | "star" })}><option value="polygon">Polygon</option><option value="star">Star</option></select></label>
+              <label className="number-control">{drawingShape.shape === "polygon" ? "Sides" : "Points"}<select aria-label={drawingShape.shape === "polygon" ? "Drawing sides" : "Drawing points"} value={drawingShape.shape === "polygon" ? drawingShape.polygonSides : drawingShape.starPoints} onChange={(event) => setDrawingShape({ ...drawingShape, [drawingShape.shape === "polygon" ? "polygonSides" : "starPoints"]: Number(event.target.value) })}>{Array.from({ length: 10 }, (_, i) => <option key={i + 3} value={i + 3}>{i + 3}</option>)}</select></label>
+              {drawingShape.shape === "polygon" && <label className="text-toggle"><input type="checkbox" checked={drawingShape.polygonEqualSides} onChange={(event) => setDrawingShape({ ...drawingShape, polygonEqualSides: event.target.checked })} /> Equal-length sides</label>}
+              {drawingShape.shape === "star" && <label className="number-control">Point depth<span><input aria-label="Drawing point depth" type="number" step="0.1" value={Number.isFinite(drawingShape.starDepth) ? drawingShape.starDepth : ""} onChange={(event) => setDrawingShape({ ...drawingShape, starDepth: event.target.valueAsNumber })} /><span>mm</span></span></label>}
+              <label className="number-control">{drawingShape.shape === "polygon" ? "Corner radius" : "Outer radius"}<span><input aria-label="Drawing outer radius" type="number" min="0" step="0.1" value={Number.isFinite(drawingShape.outerCornerRadius) ? drawingShape.outerCornerRadius : ""} onChange={(event) => setDrawingShape({ ...drawingShape, outerCornerRadius: event.target.valueAsNumber })} /><span>mm</span></span></label>
+              {drawingShape.shape === "star" && <label className="number-control">Inner radius<span><input aria-label="Drawing inner radius" type="number" min="0" step="0.1" value={Number.isFinite(drawingShape.innerCornerRadius) ? drawingShape.innerCornerRadius : ""} onChange={(event) => setDrawingShape({ ...drawingShape, innerCornerRadius: event.target.valueAsNumber })} /><span>mm</span></span></label>}
+              <label className="text-toggle"><input type="checkbox" checked={drawingShape.compensateRounding} onChange={(event) => setDrawingShape({ ...drawingShape, compensateRounding: event.target.checked })} /> Compensate rounding for width</label>
+              <p>Drag to size. Depth and radii are in mm; negative depth points outward. Large radii may be limited.</p>
             </div>
             <div className="control-section">
               <h3>Stamps</h3>
@@ -197,12 +212,14 @@ export default function Home() {
               <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶ <span>Undo</span> <kbd>Z</kbd></button>
               <button type="button" disabled={!history[1] || busy || canvasBusy} onClick={() => canvas.current?.redo()} title="Redo (Y)" aria-label="Redo">↷ <span>Redo</span> <kbd>Y</kbd></button>
               <button type="button" disabled={busy || canvasBusy} onClick={() => canvas.current?.deleteSelection()} title="Delete selection (Del)" aria-label="Delete selection">⌫ <span>Delete</span> <kbd>Del</kbd></button>
+              <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(-1)} title="Move one selected object backward">↓ <span>Backward</span></button>
+              <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(1)} title="Move one selected object forward">↑ <span>Forward</span></button>
               <button type="button" disabled={busy || canvasBusy} onClick={() => { if (window.confirm("Clear this design? You can undo this.")) canvas.current?.clear(); }} title="Clear canvas (Shift+C)" aria-label="Clear canvas">⌧ <span>Clear</span> <kbd>⇧ C</kbd></button>
             </div>
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

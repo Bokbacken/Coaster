@@ -1,4 +1,4 @@
-import type { ColorMesh, CoasterParams } from "./types";
+import { defaults, type ColorMesh, type CoasterParams, type DrawingShapeSettings } from "./types.ts";
 import type { CrossSection, Manifold, ManifoldToplevel } from "manifold-3d";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./canvasSize.ts";
 
@@ -194,6 +194,7 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
     const h = 300 * Math.sqrt(3);
     return stablePoints(roundedPolygon([[300, 300 - h / 2], [600, 300 + h / 2], [0, 300 + h / 2]], radius, n));
   }
+
   if (params.shape === "roundedRect") {
     const w = params.diameter * scale, h = params.height * scale;
     const r = Math.min(radius, Math.min(w, h) / 2);
@@ -223,6 +224,25 @@ export function shapePoints(params: CoasterParams, segments = 128): Point[] {
     return stablePoints(points.map(([x, y]) => [600 * (x - minX) / (maxX - minX), 600 * (y - minY) / (maxY - minY)]));
   }
   return stablePoints(points);
+}
+
+/** Place a parametric shape using physical radii/depth, without scaling its rounded outline. */
+export function drawingShapePoints(settings: DrawingShapeSettings, start: Point, end: Point, mmPerPixel: number): Point[] {
+  const dx = end[0] - start[0], dy = end[1] - start[1];
+  const size = settings.shape === "star" || settings.polygonEqualSides ? Math.max(Math.abs(dx), Math.abs(dy)) : Math.abs(dx);
+  if (!(size > 0) || !(mmPerPixel > 0) || !Number.isFinite(mmPerPixel)) return [];
+  const params: CoasterParams = { ...defaults, ...settings, diameter: size * mmPerPixel, height: Math.abs(dy) * mmPerPixel };
+  if (settings.shape === "polygon" && !settings.polygonEqualSides && !(params.height > 0)) return [];
+  const values = [settings.starDepth, settings.innerCornerRadius, settings.outerCornerRadius];
+  if (values.some((value) => !Number.isFinite(value)) || settings.innerCornerRadius < 0 || settings.outerCornerRadius < 0) return [];
+  const limits = starDepthLimits(params);
+  if (settings.shape === "star" && (settings.starDepth < limits.min || settings.starDepth > limits.max)) return [];
+  const scale = physicalScale(params) / (DESIGN_SIZE * mmPerPixel);
+  const outline = shapePoints(params).map(([x, y]): Point => [(x - 300) * scale, (y - 300) * scale]);
+  const bounds = pointBounds(outline);
+  const left = dx < 0 ? start[0] - bounds.width : start[0];
+  const top = dy < 0 ? start[1] - bounds.height : start[1];
+  return outline.map(([x, y]) => [x - bounds.minX + left, y - bounds.minY + top]);
 }
 
 /** Physical outline area in mm², using the same polygon as the exported mesh. */

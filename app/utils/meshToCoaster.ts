@@ -41,7 +41,9 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
       (!backSnapshot.throughColorImage || !Array.isArray(backSnapshot.throughColorColors) || !backSnapshot.surfaceImage)) {
     throw new Error("Incomplete through-color design.");
   }
-  const backPixels = backSnapshot ? await decode(backSnapshot.surfaceImage ?? backSnapshot.image) : undefined;
+  // An implicit back repeats surface-only artwork, not a second reflected copy of through images.
+  const backPixels = backSnapshot ? await decode(backSnapshot.surfaceImage ?? backSnapshot.image)
+    : params.doubleSided && snapshot.surfaceOnlyImage ? await decode(snapshot.surfaceOnlyImage) : undefined;
   const backThroughPixels = backSnapshot?.throughColorImage ? await decode(backSnapshot.throughColorImage) : undefined;
   const worker = new Worker(new URL("../workers/geometry.worker.ts", import.meta.url), { type: "module" });
   return new Promise<ColorMesh[]>((resolve, reject) => {
@@ -65,7 +67,7 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
     };
     try {
       const throughColor = throughPixels ? { pixels: throughPixels, colors: snapshot.throughColorColors! } : undefined;
-      const back = backPixels ? { pixels: backPixels, colors: backSnapshot!.colors,
+      const back = backPixels ? { pixels: backPixels, colors: backSnapshot?.colors ?? snapshot.colors,
         throughColor: backThroughPixels ? { pixels: backThroughPixels, colors: backSnapshot!.throughColorColors! } : undefined } : undefined;
       const transfer = [pixels.buffer, ...(throughPixels ? [throughPixels.buffer] : []),
         ...(backPixels ? [backPixels.buffer] : []), ...(backThroughPixels ? [backThroughPixels.buffer] : [])];

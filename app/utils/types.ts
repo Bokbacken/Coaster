@@ -44,7 +44,8 @@ export const defaults: CoasterParams = {
   coreColor: "#202020",
 };
 
-export type Tool = "select" | "pencil" | "line" | "rect" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
+export type Tool = "select" | "pencil" | "line" | "polygon" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
+export type DrawingShapeSettings = Pick<CoasterParams, "polygonSides" | "polygonEqualSides" | "compensateRounding" | "starPoints" | "starDepth" | "innerCornerRadius" | "outerCornerRadius"> & { shape: "polygon" | "star" };
 export type Stamp =
   | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
   | "dogPaw" | "catPaw" | "chickenPaw" | "moosePaw";
@@ -70,6 +71,7 @@ export interface DesignSnapshot {
   image: string;
   colors: string[];
   surfaceImage?: string;
+  surfaceOnlyImage?: string;
   throughColorImage?: string;
   throughColorColors?: string[];
   objectCount: number;
@@ -82,6 +84,7 @@ export interface CanvasHandle {
   redo(): void;
   clear(): void;
   deleteSelection(): void;
+  moveSelection(direction: -1 | 1): void;
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
   addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
