@@ -20,6 +20,46 @@ function toSolid(mesh: ColorMesh) {
   }));
 }
 
+test("independent faces and through layers remain disjoint, watertight and correctly mirrored", async () => {
+  const width = 16, front = new Uint8ClampedArray(width * width * 4);
+  const back = new Uint8ClampedArray(front.length), throughFront = new Uint8ClampedArray(front.length), throughBack = new Uint8ClampedArray(front.length);
+  front.set([255, 0, 0, 255], (7 * width + 5) * 4);
+  back.set([0, 0, 255, 255], (8 * width + 4) * 4);
+  throughFront.set([255, 255, 0, 255], (6 * width + 6) * 4);
+  // Back x=9 maps to front x=6 in physical coordinates, regardless of mirrorImage.
+  throughBack.set([0, 255, 0, 255], (6 * width + 9) * 4);
+  throughBack.set([0, 255, 0, 255], (7 * width + 10) * 4);
+  for (const mirrorImage of [false, true]) {
+    const settings = { ...params, shape: "circle" as const, extendBase: false, mirrorImage };
+    const meshes = await meshFromRaster(front, width, width, ["#FF0000"], settings, manifold,
+      { pixels: throughFront, colors: ["#FFFF00"] },
+      { pixels: back, colors: ["#0000FF"], throughColor: { pixels: throughBack, colors: ["#00FF00"] } });
+    const solids = meshes.map(toSolid);
+    try {
+      for (const solid of solids) assert(solid.volume() > 0);
+      for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
+        const overlap = solids[i].intersect(solids[j]);
+        try { assert(Math.abs(overlap.volume()) < 1e-5); } finally { overlap.delete(); }
+      }
+      assert(Math.abs(solids.reduce((sum, solid) => sum + solid.volume(), 0) - footprintArea(settings) * settings.totalThickness) < 0.02);
+      for (const [color, bottom] of [["#FF0000", false], ["#0000FF", true]] as const) {
+        const vertices = meshes.find((mesh) => mesh.color === color)!.vertices;
+        const x = vertices.filter((_, i) => i % 3 === 0), z = vertices.filter((_, i) => i % 3 === 2);
+        assert(mirrorImage !== bottom ? Math.min(...x) > 0 : Math.max(...x) < 0);
+        assert(bottom ? Math.max(...z) <= settings.colorDepth + 1e-5 : Math.min(...z) >= settings.totalThickness - settings.colorDepth - 1e-5);
+      }
+      const green = solids[meshes.findIndex((mesh) => mesh.color === "#00FF00")];
+      const pixelArea = (settings.diameter * WORKSPACE_SIZE / DESIGN_SIZE / width) ** 2;
+      assert(Math.abs(green.volume() - pixelArea * (settings.totalThickness - settings.colorDepth)) < 0.01,
+        "front through color wins the reflected overlap; front surface replaces the other pixel's top slab");
+    } finally { solids.forEach((solid) => solid.delete()); }
+  }
+  const empty = await meshFromRaster(front, width, width, ["#FF0000"], { ...params, extendBase: false }, manifold,
+    undefined, { pixels: new Uint8ClampedArray(front.length), colors: [] });
+  const z = empty.find((mesh) => mesh.color === "#FF0000")!.vertices.filter((_, i) => i % 3 === 2);
+  assert(Math.min(...z) >= params.totalThickness - params.colorDepth - 1e-5);
+});
+
 test("through-color images span aligned faces and surface inlays replace their volume", async () => {
   const width = 16;
   const surface = new Uint8ClampedArray(width * width * 4);

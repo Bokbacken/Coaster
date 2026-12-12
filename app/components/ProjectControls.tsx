@@ -7,13 +7,15 @@ import type { CanvasHandle, CoasterParams } from "../utils/types";
 
 type Props = {
   canvas: RefObject<CanvasHandle | null>;
+  backCanvas: RefObject<CanvasHandle | null>;
+  hasBack: boolean;
   params: CoasterParams;
   colorLimit: number;
   disabled: boolean;
-  onOpen: (params: CoasterParams, colorLimit: number) => void;
+  onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean) => void;
 };
 
-export default function ProjectControls({ canvas, params, colorLimit, disabled, onOpen }: Props) {
+export default function ProjectControls({ canvas, backCanvas, hasBack, params, colorLimit, disabled, onOpen }: Props) {
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const [library, setLibrary] = useState<{ id: string; name: string; kind: "project" | "3mf"; size: number }[]>([]);
@@ -49,7 +51,9 @@ export default function ProjectControls({ canvas, params, colorLimit, disabled, 
     if (!canvas.current) throw new Error("The editor is not ready yet.");
     const { errors } = validateParams(params);
     if (errors.length) throw new Error(`Correct the coaster settings before saving: ${errors.join(" ")}`);
-    const text = JSON.stringify({ version: 1, params, colorLimit, canvas: canvas.current.getProjectCanvas() });
+    if (hasBack && !backCanvas.current) throw new Error("The back editor is not ready yet.");
+    const text = JSON.stringify({ version: 1, params, colorLimit, canvas: canvas.current.getProjectCanvas(),
+      ...(hasBack ? { backCanvas: backCanvas.current!.getProjectCanvas() } : {}) });
     parseProject(text);
     return text;
   }
@@ -108,8 +112,12 @@ export default function ProjectControls({ canvas, params, colorLimit, disabled, 
     try {
       const project = parseProject(await file.text());
       if (!window.confirm("Open this project and replace the current design? Save it first if you want to keep it.")) return;
-      await canvas.current.loadProjectCanvas(project.canvas);
-      onOpen(project.params, project.colorLimit);
+      if (!backCanvas.current) throw new Error("The back editor is not ready yet.");
+      const previousBack = backCanvas.current.getProjectCanvas();
+      await backCanvas.current.loadProjectCanvas(project.backCanvas ?? { objects: [] });
+      try { await canvas.current.loadProjectCanvas(project.canvas); }
+      catch (error) { await backCanvas.current.loadProjectCanvas(previousBack); throw error; }
+      onOpen(project.params, project.colorLimit, project.backCanvas !== undefined);
       setMessage("Project opened.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open this project.");
@@ -126,8 +134,12 @@ export default function ProjectControls({ canvas, params, colorLimit, disabled, 
       if (!response.ok) throw new Error("Could not open this shared project.");
       const project = parseProject(await response.text());
       if (!window.confirm("Open this project and replace the current design? Save it first if you want to keep it.")) return;
-      await canvas.current.loadProjectCanvas(project.canvas);
-      onOpen(project.params, project.colorLimit);
+      if (!backCanvas.current) throw new Error("The back editor is not ready yet.");
+      const previousBack = backCanvas.current.getProjectCanvas();
+      await backCanvas.current.loadProjectCanvas(project.backCanvas ?? { objects: [] });
+      try { await canvas.current.loadProjectCanvas(project.canvas); }
+      catch (error) { await backCanvas.current.loadProjectCanvas(previousBack); throw error; }
+      onOpen(project.params, project.colorLimit, project.backCanvas !== undefined);
       setMessage("Shared project opened.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open this shared project.");

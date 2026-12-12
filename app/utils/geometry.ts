@@ -207,6 +207,7 @@ export async function meshFromRaster(
   rgba: Uint8ClampedArray, width: number, height: number, colors: string[],
   params: CoasterParams, manifold: ManifoldToplevel,
   throughColor?: { pixels: Uint8ClampedArray; colors: string[] },
+  back?: { pixels: Uint8ClampedArray; colors: string[]; throughColor?: { pixels: Uint8ClampedArray; colors: string[] } },
 ): Promise<ColorMesh[]> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       width > WORKSPACE_SIZE * 2 || height > WORKSPACE_SIZE * 2 || rgba.length !== width * height * 4) {
@@ -234,21 +235,32 @@ export async function meshFromRaster(
     }
     return { palette, labels };
   };
-  const { palette, labels } = labelRaster(rgba, colors);
+  const front = labelRaster(rgba, colors);
+  const backSurface = back ? labelRaster(back.pixels, back.colors) : front;
+  const { labels } = front;
   const through = throughColor ? labelRaster(throughColor.pixels, throughColor.colors) : undefined;
+  const backThrough = back?.throughColor ? labelRaster(back.throughColor.pixels, back.throughColor.colors) : undefined;
+  const throughLayers = [
+    ...(through ? [{ ...through, flip: params.mirrorImage }] : []),
+    ...(params.doubleSided && backThrough ? [{ ...backThrough, flip: !params.mirrorImage }] : []),
+  ];
+  const surfaces = [
+    { ...front, flip: params.mirrorImage, bottom: false },
+    ...(params.doubleSided ? [{ ...backSurface, flip: !params.mirrorImage, bottom: true }] : []),
+  ];
   const allocated: Array<CrossSection | Manifold> = [];
   const own = <T extends CrossSection | Manifold>(object: T): T => { allocated.push(object); return object; };
   try {
     const scale = Math.max(params.diameter, params.shape === "roundedRect" ? params.height : params.diameter) / DESIGN_SIZE;
     const points = shapePoints(params);
     if (params.extendBase) {
-      for (const bottom of params.doubleSided ? [false, true] : [false]) {
+      for (const surface of surfaces) {
         const combined = new Int16Array(labels.length).fill(-1);
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const index = y * width + x;
-          const surfaceIndex = y * width + (params.mirrorImage !== bottom ? width - 1 - x : x);
-          const throughIndex = y * width + (params.mirrorImage ? width - 1 - x : x);
-          if (labels[surfaceIndex] >= 0 || (through && through.labels[throughIndex] >= 0)) combined[index] = 0;
+          const surfaceIndex = y * width + (surface.flip ? width - 1 - x : x);
+          if (surface.labels[surfaceIndex] >= 0 || throughLayers.some((layer) =>
+            layer.labels[y * width + (layer.flip ? width - 1 - x : x)] >= 0)) combined[index] = 0;
         }
         rejectUnsupportedExternalIslands(combined, width, height, points, { ...params, doubleSided: false, mirrorImage: false });
       }
@@ -259,13 +271,12 @@ export async function meshFromRaster(
     let footprint = outline;
     if (params.extendBase) {
       const exteriorSections: CrossSection[] = [];
-      const flips = params.doubleSided ? [params.mirrorImage, !params.mirrorImage] : [params.mirrorImage];
-      for (const flip of flips) for (let i = 0; i < palette.length; i++) {
-        const contours = rasterContours(labels, width, height, i, scale, flip);
+      for (const surface of surfaces) for (let i = 0; i < surface.palette.length; i++) {
+        const contours = rasterContours(surface.labels, width, height, i, scale, surface.flip);
         if (contours.length) exteriorSections.push(own(new manifold.CrossSection(contours)));
       }
-      if (through) for (let i = 0; i < through.palette.length; i++) {
-        const contours = rasterContours(through.labels, width, height, i, scale, params.mirrorImage);
+      for (const layer of throughLayers) for (let i = 0; i < layer.palette.length; i++) {
+        const contours = rasterContours(layer.labels, width, height, i, scale, layer.flip);
         if (contours.length) exteriorSections.push(own(new manifold.CrossSection(contours)));
       }
       if (exteriorSections.length) footprint = own(manifold.CrossSection.union([outline, ...exteriorSections]));
@@ -274,30 +285,33 @@ export async function meshFromRaster(
       }
     }
     const pieces: { color: string; solid: Manifold }[] = [];
-    for (let i = 0; i < palette.length; i++) {
-      if (!through && palette[i] === params.supportColor.toUpperCase()) continue;
-      const sides: Manifold[] = [];
-      for (const bottom of params.doubleSided ? [false, true] : [false]) {
-        const contours = rasterContours(labels, width, height, i, scale, params.mirrorImage !== bottom);
+    for (const surface of surfaces) {
+      for (let i = 0; i < surface.palette.length; i++) {
+        if (!throughLayers.length && surface.palette[i] === params.supportColor.toUpperCase()) continue;
+        const contours = rasterContours(surface.labels, width, height, i, scale, surface.flip);
         if (!contours.length) continue;
         const region = own(new manifold.CrossSection(contours));
         const clipped = own(region.intersect(footprint));
         if (clipped.isEmpty()) continue;
         const solid = own(clipped.extrude(params.colorDepth));
-        sides.push(bottom ? solid : own(solid.translate([0, 0, params.totalThickness - params.colorDepth])));
+        pieces.push({ color: surface.palette[i], solid: surface.bottom ? solid : own(solid.translate([0, 0, params.totalThickness - params.colorDepth])) });
       }
-      if (sides.length) pieces.push({ color: palette[i], solid: sides.length === 1 ? sides[0] : own(manifold.Manifold.union(sides)) });
     }
     const surfaceCut = pieces.length ? own(manifold.Manifold.union(pieces.map((piece) => piece.solid))) : null;
-    if (through) for (let i = 0; i < through.palette.length; i++) {
-      const contours = rasterContours(through.labels, width, height, i, scale, params.mirrorImage);
+    let throughCut: Manifold | null = null;
+    for (const layer of throughLayers) for (let i = 0; i < layer.palette.length; i++) {
+      const contours = rasterContours(layer.labels, width, height, i, scale, layer.flip);
       if (!contours.length) continue;
       const region = own(new manifold.CrossSection(contours));
       const clipped = own(region.intersect(footprint));
       if (clipped.isEmpty()) continue;
       let solid = own(clipped.extrude(params.totalThickness));
       if (surfaceCut) solid = own(solid.subtract(surfaceCut));
-      if (!solid.isEmpty()) pieces.push({ color: through.palette[i], solid });
+      if (throughCut) solid = own(solid.subtract(throughCut));
+      if (!solid.isEmpty()) {
+        pieces.push({ color: layer.palette[i], solid });
+        throughCut = throughCut ? own(manifold.Manifold.union([throughCut, solid])) : solid;
+      }
     }
     const full = own(footprint.extrude(params.totalThickness));
     const cut = pieces.length ? own(manifold.Manifold.union(pieces.map((p) => p.solid))) : null;

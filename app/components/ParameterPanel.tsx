@@ -43,7 +43,7 @@ export default function ParameterPanel({ params, onChange, palette }: {
       {params.doubleSided && <ColorPicker compact id="core" title="Middle/core filament" palette={palette} color={params.coreColor} onChange={(value) => update("coreColor", value)} />}
       <div className="options">
         <label><input type="checkbox" checked={params.extendBase} onChange={(event) => update("extendBase", event.target.checked)} /><span>Extend base to artwork<small>Support overhangs inside the 800 × 800 workspace</small></span></label>
-        <label><input type="checkbox" checked={params.doubleSided} onChange={(event) => update("doubleSided", event.target.checked)} /><span>Double-sided<small>Repeat the design underneath</small></span></label>
+        <label><input type="checkbox" checked={params.doubleSided} onChange={(event) => update("doubleSided", event.target.checked)} /><span>Double-sided<small>Enable artwork on the back</small></span></label>
         <label><input type="checkbox" checked={params.mirrorImage} onChange={(event) => update("mirrorImage", event.target.checked)} /><span>Mirror design<small>Flip all artwork horizontally; does not make colors run through the coaster. For that, use Image → Image colors through entire coaster.</small></span></label>
       </div>
       {(errors.length > 0 || warnings.length > 0) && <div className="validation" aria-live="polite">{errors.map((error) => <p className="error" key={error}>{error}</p>)}{warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}

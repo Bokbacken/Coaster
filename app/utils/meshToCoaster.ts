@@ -36,6 +36,13 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
   }
   const pixels = await decode(snapshot.surfaceImage ?? snapshot.image);
   const throughPixels = snapshot.throughColorImage ? await decode(snapshot.throughColorImage) : undefined;
+  const backSnapshot = params.doubleSided ? snapshot.back : undefined;
+  if (backSnapshot && (backSnapshot.throughColorImage !== undefined || backSnapshot.throughColorColors !== undefined || backSnapshot.surfaceImage !== undefined) &&
+      (!backSnapshot.throughColorImage || !Array.isArray(backSnapshot.throughColorColors) || !backSnapshot.surfaceImage)) {
+    throw new Error("Incomplete through-color design.");
+  }
+  const backPixels = backSnapshot ? await decode(backSnapshot.surfaceImage ?? backSnapshot.image) : undefined;
+  const backThroughPixels = backSnapshot?.throughColorImage ? await decode(backSnapshot.throughColorImage) : undefined;
   const worker = new Worker(new URL("../workers/geometry.worker.ts", import.meta.url), { type: "module" });
   return new Promise<ColorMesh[]>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -58,8 +65,11 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
     };
     try {
       const throughColor = throughPixels ? { pixels: throughPixels, colors: snapshot.throughColorColors! } : undefined;
-      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params, throughColor },
-        throughPixels ? [pixels.buffer, throughPixels.buffer] : [pixels.buffer]);
+      const back = backPixels ? { pixels: backPixels, colors: backSnapshot!.colors,
+        throughColor: backThroughPixels ? { pixels: backThroughPixels, colors: backSnapshot!.throughColorColors! } : undefined } : undefined;
+      const transfer = [pixels.buffer, ...(throughPixels ? [throughPixels.buffer] : []),
+        ...(backPixels ? [backPixels.buffer] : []), ...(backThroughPixels ? [backThroughPixels.buffer] : [])];
+      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params, throughColor, back }, transfer);
     } catch (error) {
       finish();
       reject(error);

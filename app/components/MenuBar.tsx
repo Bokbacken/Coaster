@@ -11,6 +11,8 @@ import type { CanvasHandle, CoasterParams, DesignSnapshot } from "../utils/types
 
 type Props = {
   canvas: RefObject<CanvasHandle | null>;
+  backCanvas: RefObject<CanvasHandle | null>;
+  hasBack: boolean;
   params: CoasterParams;
   colorLimit: number;
   amsCount: number;
@@ -19,7 +21,7 @@ type Props = {
   snapshot: DesignSnapshot | null;
   designColorCount: number;
   palette: readonly { name: string; hex: string; loaded?: boolean }[];
-  onOpen: (params: CoasterParams, colorLimit: number) => void;
+  onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean) => void;
   onParamsChange: (params: CoasterParams) => void;
   onBusyChange: (busy: boolean) => void;
   onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
@@ -27,7 +29,7 @@ type Props = {
   onAmsCountChange: (count: number) => void;
 };
 
-export default function MenuBar({ canvas, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, onOpen, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
+export default function MenuBar({ canvas, backCanvas, hasBack, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, onOpen, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -35,7 +37,7 @@ export default function MenuBar({ canvas, params, colorLimit, amsCount, disabled
         <div className="menu-popover file-menu-popover">
           <details>
             <summary>Projects and shared library</summary>
-            <ProjectControls canvas={canvas} params={params} colorLimit={colorLimit} disabled={disabled} onOpen={onOpen} />
+            <ProjectControls canvas={canvas} backCanvas={backCanvas} hasBack={hasBack} params={params} colorLimit={colorLimit} disabled={disabled} onOpen={onOpen} />
           </details>
           <details>
             <summary>Preview and export</summary>

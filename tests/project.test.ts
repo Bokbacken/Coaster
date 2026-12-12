@@ -9,6 +9,16 @@ const project = (canvas: unknown = { version: "7.4.0", objects: [] }) =>
   ({ version: 1, params: { ...defaults }, colorLimit: 32, canvas });
 const parse = (value: unknown) => parseProject(JSON.stringify(value));
 
+test("back canvas round trips independently and omitted legacy backs stay omitted", () => {
+  const legacy = project();
+  assert.equal(Object.hasOwn(parse(legacy), "backCanvas"), false);
+  const backCanvas = { objects: [{ type: "Rect", width: 10, height: 20, fill: "#123456" }] };
+  assert.deepEqual(parse({ ...legacy, backCanvas }).backCanvas, backCanvas);
+  assert.deepEqual(parse({ ...legacy, backCanvas: { objects: [] } }).backCanvas, { objects: [] });
+  assert.throws(() => parse({ ...legacy, backCanvas: { objects: [{ type: "Image", src: "https://example.com/image.png" }] } }));
+  assert.throws(() => parse({ ...legacy, backCanvas: null }));
+});
+
 test("round trips native shapes, groups, paths, text and flattened PNG palettes", () => {
   const native = ([
     new Rect({ width: 10, height: 20, fill: "#123456" }),

@@ -70,6 +70,7 @@ export interface DesignSnapshot {
   throughColorColors?: string[];
   objectCount: number;
   lastAction: string;
+  back?: DesignSnapshot;
 }
 
 export interface CanvasHandle {

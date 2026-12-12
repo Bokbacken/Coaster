@@ -6,6 +6,7 @@ export interface ProjectFile {
   params: CoasterParams;
   colorLimit: number;
   canvas: unknown;
+  backCanvas?: unknown;
 }
 
 const MAX_FILE = 12 * 1024 * 1024;
@@ -183,7 +184,7 @@ export function parseProject(text: string): ProjectFile {
   let value: unknown;
   try { value = JSON.parse(text); } catch { fail(); }
   if (!record(value)) fail();
-  keys(value, new Set(["version", "params", "colorLimit", "canvas"]));
+  keys(value, new Set(["version", "params", "colorLimit", "canvas", "backCanvas"]));
   if (value.version !== 1 || !record(value.params)) fail();
   const rawParams = value.params;
   keys(rawParams, paramKeys);
@@ -222,5 +223,6 @@ export function parseProject(text: string): ProjectFile {
   if (validateParams(params).errors.length || !Number.isInteger(value.colorLimit) ||
       (value.colorLimit as number) < 1 || (value.colorLimit as number) > 32) fail();
   validateProjectCanvas(value.canvas);
+  if (Object.hasOwn(value, "backCanvas")) validateProjectCanvas(value.backCanvas);
   return { ...value, params } as unknown as ProjectFile;
 }

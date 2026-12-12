@@ -32,6 +32,7 @@ export interface Props {
   textShadowOffsetMm: number;
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   disabled?: boolean;
+  active?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -124,6 +125,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       let locked = false;
       let drawing = false;
       let configuredTool: Tool | undefined;
+      let configuredActive = propsRef.current.active !== false;
       let start: XY | null = null;
       let draft: FabricObject | null = null;
       let previews: FabricObject[] = [];
@@ -337,15 +339,17 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const configure = () => {
         const { tool, disabled } = propsRef.current;
-        if (configuredTool !== tool) {
+        const active = propsRef.current.active !== false;
+        if (configuredTool !== tool || configuredActive !== active) {
           cancel();
           c.discardActiveObject();
           removeTextControls();
           selectedText = null;
           hydrating = null;
           configuredTool = tool;
+          configuredActive = active;
         }
-        const interactive = !locked && !disabled;
+        const interactive = !locked && !disabled && propsRef.current.active !== false;
         c.isDrawingMode = interactive && tool === "pencil";
         c.selection = interactive && tool === "select";
         c.skipTargetFind = !interactive || tool !== "select";
@@ -923,7 +927,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const textChanged = () => commit("Edit text");
       const contextMenu = (event: Event) => event.preventDefault();
       const keyDown = (event: KeyboardEvent) => {
-        if (propsRef.current.disabled) return;
+        if (propsRef.current.disabled || propsRef.current.active === false) return;
         const target = event.target;
         if (target instanceof Element &&
             target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;

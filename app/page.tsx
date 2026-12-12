@@ -36,15 +36,21 @@ export default function Home() {
   const [textShadowColor, setTextShadowColor] = useState("#202020");
   const [textShadowOffsetMm, setTextShadowOffsetMm] = useState(1);
   const [textSelected, setTextSelected] = useState(false);
-  const [snapshot, setSnapshot] = useState<DesignSnapshot | null>(null);
-  const [history, setHistory] = useState([false, false]);
+  const [snapshots, setSnapshots] = useState<[DesignSnapshot | null, DesignSnapshot | null]>([null, null]);
+  const [histories, setHistories] = useState<[[boolean, boolean], [boolean, boolean]]>([[false, false], [false, false]]);
+  const [side, setSide] = useState<0 | 1>(0);
+  const [hasBack, setHasBack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [amsCount, setAmsCount] = useState(3);
   const colorLimit = Math.max(1, 4 * amsCount);
   const [filamentPalette, setFilamentPalette] = useState<readonly { name: string; hex: string; loaded?: boolean }[]>(bambuColors);
-  const canvas = useRef<CanvasHandle>(null);
-  const designColors = usedColors(params.supportColor, snapshot?.colors ?? [],
+  const frontCanvas = useRef<CanvasHandle>(null);
+  const backCanvas = useRef<CanvasHandle>(null);
+  const canvas = side === 0 ? frontCanvas : backCanvas;
+  const snapshot = snapshots[0] ? { ...snapshots[0], ...(hasBack && snapshots[1] ? { back: snapshots[1] } : {}) } : null;
+  const history = histories[side];
+  const designColors = usedColors(params.supportColor, [...(snapshot?.colors ?? []), ...(params.doubleSided && snapshot?.back ? snapshot.back.colors : [])],
     params.doubleSided ? [params.coreColor] : []);
   const maxDimension = params.shape === "roundedRect" ? Math.max(params.diameter, params.height) : params.diameter;
   const outerMarginMm = Number.isFinite(maxDimension)
@@ -78,20 +84,24 @@ export default function Home() {
       </header>
 
       <MenuBar
-        canvas={canvas}
+        canvas={frontCanvas}
+        backCanvas={backCanvas}
+        hasBack={hasBack}
         params={params}
         colorLimit={colorLimit}
         amsCount={amsCount}
-        disabled={busy || canvasBusy || !snapshot}
+        disabled={busy || canvasBusy || !snapshot || !snapshots[1]}
         canvasBusy={canvasBusy}
         snapshot={snapshot}
         designColorCount={designColors.length}
         palette={filamentPalette}
-        onParamsChange={setParams}
+        onParamsChange={(next) => { setParams(next); if (!next.doubleSided) setSide(0); }}
         onBusyChange={setBusy}
         onAmsCountChange={setAmsCount}
-        onOpen={(loadedParams) => {
+        onOpen={(loadedParams, _colorLimit, loadedHasBack) => {
           setParams(loadedParams);
+          setHasBack(loadedHasBack);
+          setSide(0);
           setTool("select");
         }}
         onImport={async (image, colors, throughColor) => {
@@ -178,6 +188,10 @@ export default function Home() {
 
         <section className="drawing-panel" aria-label="Design workspace">
           <div className="canvas-heading">
+            <div className="canvas-actions" role="group" aria-label="Drawing side">
+              <button type="button" disabled={busy || canvasBusy} aria-pressed={side === 0} onClick={() => setSide(0)}>Front</button>
+              <button type="button" disabled={busy || canvasBusy || !params.doubleSided} aria-pressed={side === 1} onClick={() => { setHasBack(true); setSide(1); }}>Back</button>
+            </div>
             <div className="canvas-actions" role="group" aria-label="Canvas actions">
               <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶ <span>Undo</span> <kbd>Z</kbd></button>
               <button type="button" disabled={!history[1] || busy || canvasBusy} onClick={() => canvas.current?.redo()} title="Redo (Y)" aria-label="Redo">↷ <span>Redo</span> <kbd>Y</kbd></button>
@@ -186,14 +200,16 @@ export default function Home() {
             </div>
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
-            <CoasterCanvas ref={canvas} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={handleTextSelectionChange} onChange={setSnapshot} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistory([undo, redo])} />
+            {([0, 1] as const).map((index) => <div key={index} style={{ display: side === index ? undefined : "none" }}>
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+            </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
           <div className="tip-card"><span aria-hidden="true">✦</span><p><strong>Made for your imagination.</strong> Draw, layer colors, or drop in a stamp. Select any object to move, resize, or rotate it.</p></div>
         </section>
 
       </main>
-      <footer className="status-bar" aria-live="polite"><span>Zoom 100% <span className="status-divider">|</span> {snapshot?.objectCount ?? 0} objects <span className="status-divider">|</span> Last: {snapshot?.lastAction ?? "Fresh canvas"}</span><span>DESIGNED TO BE HELD.</span></footer>
+      <footer className="status-bar" aria-live="polite"><span>Zoom 100% <span className="status-divider">|</span> {snapshots[side]?.objectCount ?? 0} objects <span className="status-divider">|</span> Last: {snapshots[side]?.lastAction ?? "Fresh canvas"}</span><span>DESIGNED TO BE HELD.</span></footer>
     </div>
   );
 }
