@@ -2,12 +2,13 @@
 
 import type { RefObject } from "react";
 import ImageImport from "./ImageImport";
+import SelectedImageColors from "./SelectedImageColors";
 import FilamentManager from "./FilamentManager";
 import ProjectControls from "./ProjectControls";
 import ParameterPanel from "./ParameterPanel";
 import Preview3D from "./Preview3D";
 import ExportButton from "./ExportButton";
-import type { CanvasHandle, CoasterParams, DesignSnapshot } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, ImageSelection } from "../utils/types";
 
 type Props = {
   canvas: RefObject<CanvasHandle | null>;
@@ -21,6 +22,8 @@ type Props = {
   snapshot: DesignSnapshot | null;
   designColorCount: number;
   palette: readonly { name: string; hex: string; loaded?: boolean }[];
+  imageSelection: ImageSelection | null;
+  onRecolorImage: (token: number, source: string, target: string) => void;
   onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean) => void;
   onParamsChange: (params: CoasterParams) => void;
   onBusyChange: (busy: boolean) => void;
@@ -29,7 +32,7 @@ type Props = {
   onAmsCountChange: (count: number) => void;
 };
 
-export default function MenuBar({ canvas, backCanvas, hasBack, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, onOpen, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
+export default function MenuBar({ canvas, backCanvas, hasBack, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -64,7 +67,8 @@ export default function MenuBar({ canvas, backCanvas, hasBack, params, colorLimi
         <summary>Image</summary>
         <div className="menu-popover image-menu-popover">
           <p className="image-through-hint">For an image that runs through the coaster, choose “Image colors through entire coaster” below. Shape → Mirror only flips artwork horizontally.</p>
-          <ImageImport disabled={disabled || !canvas.current} maxColors={colorLimit} onImport={onImport} />
+          <SelectedImageColors selection={imageSelection} palette={palette} disabled={disabled} onRecolor={onRecolorImage} />
+          <ImageImport disabled={disabled || !canvas.current} maxColors={colorLimit} palette={palette} onImport={onImport} />
         </div>
       </details>
       <details name="workspace-menu">

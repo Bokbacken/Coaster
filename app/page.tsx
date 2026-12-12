@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import MenuBar from "./components/MenuBar";
 import ToolBar from "./components/ToolBar";
-import { defaults, type CanvasHandle, type DesignSnapshot, type DrawingShapeSettings, type FontChoice, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
+import { defaults, type CanvasHandle, type DesignSnapshot, type DrawingShapeSettings, type FontChoice, type ImageSelection, type Stamp, type TextSelectionSettings, type Tool, type WordArtStyle } from "./utils/types";
 import { usedColors } from "./utils/colors";
 import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
@@ -41,6 +41,7 @@ export default function Home() {
   const [snapshots, setSnapshots] = useState<[DesignSnapshot | null, DesignSnapshot | null]>([null, null]);
   const [histories, setHistories] = useState<[[boolean, boolean], [boolean, boolean]]>([[false, false], [false, false]]);
   const [singleSelections, setSingleSelections] = useState<[boolean, boolean]>([false, false]);
+  const [imageSelections, setImageSelections] = useState<[ImageSelection | null, ImageSelection | null]>([null, null]);
   const [side, setSide] = useState<0 | 1>(0);
   const [hasBack, setHasBack] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,6 +99,11 @@ export default function Home() {
         snapshot={snapshot}
         designColorCount={designColors.length}
         palette={filamentPalette}
+        imageSelection={imageSelections[side]}
+        onRecolorImage={(token, source, target) => {
+          if (!canvas.current) throw new Error("The editor is not ready yet.");
+          canvas.current.recolorImportedImage(token, source, target);
+        }}
         onParamsChange={(next) => { setParams(next); if (!next.doubleSided) setSide(0); }}
         onBusyChange={setBusy}
         onAmsCountChange={setAmsCount}
@@ -219,7 +225,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

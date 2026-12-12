@@ -10,6 +10,52 @@ export type ImageProcessingOptions = {
 
 export type PixelImage = { width: number; height: number; data: Uint8ClampedArray };
 
+/** Older imports have a throughColor flag; fill and erase rasters do not. */
+export function isImportedImageMetadata(value: { importedImage?: unknown; throughColor?: unknown }): boolean {
+  return value.importedImage === true || (value.importedImage === undefined && typeof value.throughColor === "boolean");
+}
+
+export function unavailableColorMappings(mapping: Readonly<Record<string, string>>, palette: readonly string[]): string[] {
+  const available = new Set(palette.map((color) => color.toLowerCase()));
+  return Object.entries(mapping).filter(([source, target]) =>
+    source.toLowerCase() !== target.toLowerCase() && !available.has(target.toLowerCase())).map(([source]) => source.toLowerCase());
+}
+
+export function imagePixelPalette(image: PixelImage, limit = 16): string[] {
+  if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width < 1 || image.height < 1 ||
+      image.data.length !== image.width * image.height * 4) throw new Error("Invalid image.");
+  const colors = new Set<string>();
+  for (let p = 0; p < image.data.length; p += 4) {
+    if (!image.data[p + 3]) continue;
+    if (image.data[p + 3] !== 255) throw new Error("This image has partially transparent pixels and cannot be recolored safely.");
+    colors.add(hex(image.data[p], image.data[p + 1], image.data[p + 2]));
+    if (colors.size > limit) throw new Error(`This image has more than ${limit} colors and cannot be recolored safely.`);
+  }
+  return [...colors].sort();
+}
+
+/** Replace exact visible colors simultaneously, keeping transparency and the input intact. */
+export function remapImageColors(image: PixelImage, mapping: Readonly<Record<string, string>>): PixelImage & { colors: string[] } {
+  if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width < 1 || image.height < 1 ||
+      image.data.length !== image.width * image.height * 4) throw new Error("Invalid image.");
+  const replacements = new Map<string, string>();
+  for (const [source, target] of Object.entries(mapping)) {
+    if (!/^#[0-9a-f]{6}$/i.test(source) || !/^#[0-9a-f]{6}$/i.test(target)) throw new Error("Invalid image color.");
+    replacements.set(source.toLowerCase(), target.toLowerCase());
+  }
+  const data = new Uint8ClampedArray(image.data);
+  const colors = new Set<string>();
+  for (let p = 0; p < data.length; p += 4) {
+    if (!data[p + 3]) continue;
+    const color = replacements.get(hex(data[p], data[p + 1], data[p + 2])) ?? hex(data[p], data[p + 1], data[p + 2]);
+    data[p] = parseInt(color.slice(1, 3), 16);
+    data[p + 1] = parseInt(color.slice(3, 5), 16);
+    data[p + 2] = parseInt(color.slice(5, 7), 16);
+    colors.add(color);
+  }
+  return { width: image.width, height: image.height, data, colors: [...colors].sort() };
+}
+
 type Bin = { key: number; r: number; g: number; b: number; count: number };
 type Box = { bins: Bin[]; count: number };
 

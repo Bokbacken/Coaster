@@ -88,6 +88,12 @@ export interface CanvasHandle {
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
   addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
+  recolorImportedImage(selection: number, source: string, target: string): void;
+}
+
+export interface ImageSelection {
+  token: number;
+  colors: string[];
 }
 
 /** One non-overlapping solid per filament; coordinates are in millimetres. */

@@ -12,7 +12,8 @@
   background-position: 0 0, 8px 8px; background-size: 16px 16px;
 }
 .palette { display: flex; flex-wrap: wrap; gap: 6px; }
-.palette > span { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; }
+.root .detected { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; background: white; padding: 5px; }
+.root .detected[aria-pressed="true"] { outline: 2px solid #326c21; }
 .swatch { width: 13px; height: 13px; border: 1px solid #0004; border-radius: 3px; }
 .root button { border: 1px solid #b2d887; background: var(--accent); border-radius: 6px; padding: 8px; }
 .root .error { color: #a53d33; overflow-wrap: anywhere; }

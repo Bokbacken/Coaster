@@ -45,6 +45,13 @@ test("through-color is an optional boolean on imported images only", () => {
   assert.throws(() => parse(project({ objects: [{ type: "Rect", throughColor: true }] })));
 });
 
+test("import marker round trips and is restricted to boolean image metadata", () => {
+  const input = project({ objects: [{ type: "Image", src: png, importedImage: true, throughColor: false, coasterPalette: ["#123456"] }] });
+  assert.deepEqual(parse(input), input);
+  assert.throws(() => parse(project({ objects: [{ type: "Image", src: png, importedImage: "true" }] })));
+  assert.throws(() => parse(project({ objects: [{ type: "Rect", importedImage: true }] })));
+});
+
 test("validates bounded editable text metadata without affecting legacy groups", () => {
   const editableText = {
     textValue: "Hello", textSizeMm: 5, textFont: "Arial", wordArtStyle: "boldItalic",

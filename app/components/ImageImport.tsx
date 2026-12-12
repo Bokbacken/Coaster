@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { processImage, type PixelImage } from "../utils/imageProcessing";
+import { processImage, remapImageColors, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
 import { pasteRasterImage, readRasterImage } from "../utils/imageImport";
 import styles from "./imageImport.module.css";
 
@@ -9,9 +9,12 @@ type Props = {
   disabled?: boolean;
   onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
   maxColors: number;
+  palette: readonly { name: string; hex: string; loaded?: boolean }[];
 };
 
-export default function ImageImport({ disabled = false, onImport, maxColors }: Props) {
+const noMappings: Record<string, string> = {};
+
+export default function ImageImport({ disabled = false, onImport, maxColors, palette }: Props) {
   const id = useId();
   const rootRef = useRef<HTMLElement>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -30,7 +33,8 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
-  const limit = Number.isFinite(maxColors) ? Math.min(16, Math.floor(maxColors)) : 0;
+  const [mappingState, setMappingState] = useState<{ source: PixelImage; mapping: Record<string, string>; selected: string | null } | null>(null);
+  const limit = Number.isFinite(maxColors) && maxColors >= 1 ? 16 : 0;
   const selectedColors = Math.min(Math.max(1, colors), Math.max(1, limit));
   const result = useMemo(() => source && limit >= 1 ? processImage(source, {
     maxColors: selectedColors, strengthen, removeWhite, whiteThreshold, alphaThreshold,
@@ -41,15 +45,29 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
     colorTolerance,
   }) : null, [source, limit, selectedColors, strengthen, removeWhite, whiteThreshold,
     alphaThreshold, removeColor, transparentColor, transparentAlpha, colorTolerance]);
+  // Mappings belong to one processed result, not to unrelated colors after an adjustment.
+  const mapping = mappingState?.source === result ? mappingState.mapping : noMappings;
+  const selected = mappingState?.source === result ? mappingState.selected : null;
+  const mappedResult = useMemo(() => result ? remapImageColors(result, mapping) : null, [result, mapping]);
+  const paletteChoices = useMemo(() => {
+    const seen = new Set<string>();
+    return palette.filter(({ hex }) => {
+      const key = hex.toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [palette]);
+  const unavailable = unavailableColorMappings(mapping, paletteChoices.map(({ hex }) => hex));
 
   useEffect(() => () => { request.current++; }, []);
   useEffect(() => {
     const canvas = previewRef.current;
-    if (!canvas || !result) return;
-    canvas.width = result.width;
-    canvas.height = result.height;
-    canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(result.data), result.width, result.height), 0, 0);
-  }, [result]);
+    if (!canvas || !mappedResult) return;
+    canvas.width = mappedResult.width;
+    canvas.height = mappedResult.height;
+    canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(mappedResult.data), mappedResult.width, mappedResult.height), 0, 0);
+  }, [mappedResult]);
 
   const selectFile = useCallback(async (file: File | undefined) => {
     const current = ++request.current;
@@ -80,18 +98,18 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
   }, [disabled, placing, selectFile]);
 
   async function place() {
-    if (!result || !result.colors.length || disabled || placing) return;
+    if (!mappedResult || !mappedResult.colors.length || unavailable.length || disabled || placing) return;
     const current = request.current;
     setError("");
     setPlacing(true);
     try {
       const canvas = document.createElement("canvas");
-      canvas.width = result.width;
-      canvas.height = result.height;
+      canvas.width = mappedResult.width;
+      canvas.height = mappedResult.height;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Could not prepare the image.");
-      context.putImageData(new ImageData(new Uint8ClampedArray(result.data), result.width, result.height), 0, 0);
-      await onImport(canvas, result.colors, throughColor);
+      context.putImageData(new ImageData(new Uint8ClampedArray(mappedResult.data), mappedResult.width, mappedResult.height), 0, 0);
+      await onImport(canvas, mappedResult.colors, throughColor);
     } catch (cause) {
       if (current === request.current) setError(cause instanceof Error ? cause.message : "Could not place the image.");
     } finally {
@@ -112,7 +130,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
           void selectFile(event.currentTarget.files?.[0]);
           event.currentTarget.value = "";
         }} />
-        <label htmlFor={`${id}-colors`}>Filament colors: {selectedColors}</label>
+        <label htmlFor={`${id}-colors`}>Detected colors (maximum): {selectedColors}</label>
         <input id={`${id}-colors`} type="range" min="1" max={Math.max(1, limit)} value={selectedColors} disabled={limit < 1} onChange={(event) => setColors(Number(event.target.value))} />
         <label htmlFor={`${id}-strength`}>Strengthen dark contours: {strengthen} px</label>
         <input id={`${id}-strength`} type="range" min="0" max="3" value={strengthen} onChange={(event) => setStrengthen(Number(event.target.value))} />
@@ -139,13 +157,30 @@ export default function ImageImport({ disabled = false, onImport, maxColors }: P
         <label className={styles.check}><input type="checkbox" checked={throughColor} onChange={(event) => setThroughColor(event.target.checked)} /> Image colors through entire coaster</label>
         <p>Image colors run through the full thickness, aligning the front and back. Viewed from underneath, the image appears reversed. Text, stamps and other artwork remain surface-only.</p>
         {limit < 1 && <p>At least one color is required to import.</p>}
-        {result && <>
+        {result && mappedResult && <>
           <canvas ref={previewRef} className={styles.preview} aria-label="Processed image preview" />
-          <div className={styles.palette} aria-label="Filament colors">
-            {result.colors.map((color) => <span key={color}><span className={styles.swatch} style={{ backgroundColor: color }} aria-hidden="true" />{color}</span>)}
+          <p>Click a detected color, then choose a filament. Multiple colors can share one filament. Changing image processing resets these mappings.</p>
+          <div className={styles.palette} role="group" aria-label="Detected image colors">
+            {result.colors.map((color) => <button type="button" className={styles.detected} key={color} aria-label={`Detected color ${color}, mapped to ${mapping[color] ?? color}${unavailable.includes(color) ? ", filament unavailable" : ""}`} aria-pressed={selected === color} onClick={() => setMappingState({ source: result, mapping, selected: color })}><span className={styles.swatch} style={{ backgroundColor: color }} aria-hidden="true" />{color} → {mapping[color] ?? color}{unavailable.includes(color) ? " (unavailable)" : ""}</button>)}
           </div>
-          {!result.colors.length && <p>No visible pixels remain. Adjust the background option or choose another image.</p>}
-          <button type="button" disabled={loading || !result.colors.length} onClick={() => void place()}>Place image</button>
+          {selected && <>
+            <label htmlFor={`${id}-filament`}>Filament for {selected}</label>
+            <select id={`${id}-filament`} value="" onChange={(event) => {
+              if (event.target.value) setMappingState({ source: result, selected, mapping: { ...mapping, [selected]: event.target.value.toLowerCase() } });
+            }}>
+              <option value="" disabled>Choose filament</option>
+              {paletteChoices.map(({ name, hex, loaded }) => <option key={hex.toLowerCase()} value={hex}>{name} ({hex.toUpperCase()}){loaded ? " (loaded in AMS)" : ""}</option>)}
+            </select>
+            <button type="button" onClick={() => {
+              const next = { ...mapping };
+              delete next[selected];
+              setMappingState({ source: result, selected, mapping: next });
+            }}>Use detected color</button>
+          </>}
+          <p aria-live="polite">Result: {mappedResult.colors.length} distinct {mappedResult.colors.length === 1 ? "color" : "colors"}. {maxColors} available filament {maxColors === 1 ? "color" : "colors"} for the whole design, including the base.</p>
+          {unavailable.length > 0 && <p className={styles.error} role="alert">A mapped filament is no longer in the palette. Choose another filament or use the detected color before placing. Your mappings are retained.</p>}
+          {!mappedResult.colors.length && <p>No visible pixels remain. Adjust the background option or choose another image.</p>}
+          <button type="button" disabled={loading || !mappedResult.colors.length || unavailable.length > 0} onClick={() => void place()}>Place image</button>
         </>}
       </fieldset>
       {loading && <p role="status">Reading image…</p>}

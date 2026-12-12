@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { processImage, rasterDimensions } from "../app/utils/imageProcessing.ts";
+import { imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
 
 const image = (width: number, pixels: number[][]) => ({
   width, height: pixels.length / width, data: new Uint8ClampedArray(pixels.flat()),
@@ -8,6 +8,41 @@ const image = (width: number, pixels: number[][]) => ({
 const rgb = (data: Uint8ClampedArray) => Array.from({ length: data.length / 4 }, (_, i) =>
   Array.from(data.slice(i * 4, i * 4 + 4)));
 const black = [0, 0, 0, 255], white = [255, 255, 255, 255], clear = [100, 25, 30, 0];
+
+test("unavailable palette targets are retained and detected when the register changes", () => {
+  const mapping = { "#ff0000": "#123456", "#0000ff": "#0000FF" };
+  assert.deepEqual(unavailableColorMappings(mapping, ["#123456"]), []);
+  assert.deepEqual(unavailableColorMappings(mapping, ["#ABCDEF"]), ["#ff0000"]);
+  assert.deepEqual(unavailableColorMappings(mapping, ["#123456"]), []);
+  assert.equal(mapping["#ff0000"], "#123456");
+});
+
+test("only identifiable imports are recolorable and palettes use actual visible pixels", () => {
+  assert.equal(isImportedImageMetadata({ importedImage: true }), true);
+  assert.equal(isImportedImageMetadata({ throughColor: false }), true);
+  assert.equal(isImportedImageMetadata({}), false);
+  assert.equal(isImportedImageMetadata({ importedImage: false, throughColor: true }), false);
+  assert.deepEqual(imagePixelPalette(image(3, [black, clear, white])), ["#000000", "#ffffff"]);
+  assert.throws(() => imagePixelPalette(image(2, [black, white]), 1), /more than 1/);
+  assert.throws(() => imagePixelPalette(image(1, [[12, 34, 56, 128]])), /partially transparent/);
+});
+
+test("remapping merges colors simultaneously, preserves transparency and reports actual output", () => {
+  const input = image(5, [[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 128], clear, [0, 255, 0, 255]]);
+  const before = input.data.slice();
+  const result = remapImageColors(input, { "#FF0000": "#0000FF", "#0000ff": "#00ff00" });
+  assert.deepEqual(rgb(result.data), [[0, 0, 255, 255], [0, 255, 0, 255], [0, 255, 0, 128], clear, [0, 255, 0, 255]]);
+  assert.deepEqual(result.colors, ["#0000ff", "#00ff00"]);
+  assert.deepEqual(input.data, before);
+  assert.throws(() => remapImageColors(input, { "#ff0000": "not a color" }), /Invalid image color/);
+});
+
+test("remapping works after contour strengthening and preserves removed pixels", () => {
+  const processed = processImage(image(4, [black, white, clear, clear]), { maxColors: 2, strengthen: 1 });
+  const result = remapImageColors(processed, { "#000000": "#123456", "#ffffff": "#123456" });
+  assert.deepEqual(result.colors, ["#123456"]);
+  assert.deepEqual(rgb(result.data), [[18, 52, 86, 255], [18, 52, 86, 255], [18, 52, 86, 255], [0, 0, 0, 0]]);
+});
 
 test("alpha and optional white thresholds create solid or transparent pixels", () => {
   const input = image(5, [[5, 6, 7, 127], [5, 6, 7, 128], [245, 246, 255, 255], [244, 255, 255, 255], clear]);

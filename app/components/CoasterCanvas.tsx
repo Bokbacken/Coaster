@@ -10,6 +10,8 @@ import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings,
 import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
+import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "../utils/imageProcessing";
+import type { ImageSelection } from "../utils/types";
 
 export interface Props {
   params: CoasterParams;
@@ -35,6 +37,7 @@ export interface Props {
   textShadowOffsetMm: number;
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   onSingleSelectionChange?: (selected: boolean) => void;
+  onImageSelectionChange?: (selection: ImageSelection | null) => void;
   disabled?: boolean;
   active?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
@@ -43,10 +46,11 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; editableText?: EditableTextData; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; editableText?: EditableTextData; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
+let nextImageSelectionToken = 0;
 
 const hints: Record<Tool, string> = {
   select: "Select an object to move, resize, or rotate it. Delete removes the selection.",
@@ -88,6 +92,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     addImportedImage: async (image, colors, throughColor) => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
       await controllerRef.current.addImportedImage(image, colors, throughColor);
+    },
+    recolorImportedImage: (selection, source, target) => {
+      if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
+      controllerRef.current.recolorImportedImage(selection, source, target);
     },
   }), []);
 
@@ -147,6 +155,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       let gestureSize = 1;
       const history: HistoryEntry[] = [{ json: JSON.stringify(c.toObject()), action: "Empty design" }];
       let historyIndex = 0;
+      let imageSelectionToken = 0;
       const objects = () => c.getObjects().filter((object) => !object.excludeFromExport);
       const selectedColor = () => normalizeHex(propsRef.current.color) ?? bambuColors[0].hex.toUpperCase();
       const width = () => Math.max(1, Math.min(120, propsRef.current.brushSize || 1));
@@ -201,7 +210,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -424,7 +433,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -456,7 +465,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             c.remove(...previous);
             c.add(...incoming);
             configure();
-            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "editableText"]));
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText"]));
             emit("Open project");
             history.splice(0, history.length, { json, action: "Open project" });
             historyIndex = 0;
@@ -494,6 +503,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         }) as ColoredObject;
         object.coasterPalette = [...colors];
         object.throughColor = throughColor;
+        object.importedImage = true;
         c.discardActiveObject();
         c.add(object);
         try {
@@ -504,6 +514,56 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           configure();
           throw error;
         }
+      };
+      const readImagePixels = (object: InstanceType<typeof fabric.FabricImage>) => {
+        const element = object.getElement();
+        const width = element instanceof HTMLImageElement ? element.naturalWidth : element.width;
+        const height = element instanceof HTMLImageElement ? element.naturalHeight : element.height;
+        if (!width || !height || width > 2048 || height > 2048) throw new Error("This image has invalid dimensions.");
+        const copy = document.createElement("canvas");
+        copy.width = width;
+        copy.height = height;
+        const context = copy.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("Canvas is unavailable.");
+        context.drawImage(element, 0, 0);
+        return { width, height, data: context.getImageData(0, 0, width, height).data };
+      };
+      const recolorImportedImage = (token: number, source: string, target: string) => {
+        if (locked || drawing || disposed || propsRef.current.disabled || propsRef.current.active === false ||
+            propsRef.current.tool !== "select" || token !== imageSelectionToken) throw new Error("Select the image again before recoloring.");
+        const object = c.getActiveObject() as (InstanceType<typeof fabric.FabricImage> & ColoredObject) | undefined;
+        if (!(object instanceof fabric.FabricImage) || !isImportedImageMetadata(object) || object.excludeFromExport ||
+            c.getActiveObjects().length !== 1) throw new Error("Select an imported image before recoloring.");
+        const pixels = readImagePixels(object);
+        const colors = imagePixelPalette(pixels);
+        const from = normalizeHex(source), to = normalizeHex(target);
+        if (!from || !to || !colors.includes(from.toLowerCase())) throw new Error("The selected image color is no longer available.");
+        if (from === to) return;
+        const result = remapImageColors(pixels, { [from]: to });
+        const replacement = document.createElement("canvas");
+        replacement.width = result.width;
+        replacement.height = result.height;
+        const context = replacement.getContext("2d");
+        if (!context) throw new Error("Canvas is unavailable.");
+        context.putImageData(new ImageData(new Uint8ClampedArray(result.data), result.width, result.height), 0, 0);
+        validateProjectCanvas({ objects: [{ type: "Image", src: replacement.toDataURL("image/png") }] });
+        const previous = object.getElement(), previousPalette = object.coasterPalette;
+        const size = { width: object.width, height: object.height };
+        try {
+          object.setElement(replacement, size);
+          object.coasterPalette = result.colors;
+          object.set("dirty", true);
+          object.setCoords();
+          c.requestRenderAll();
+          if (!commit("Recolor image")) throw new Error("The image could not be recolored.");
+        } catch (error) {
+          object.setElement(previous, size);
+          object.coasterPalette = previousPalette;
+          object.set("dirty", true);
+          c.requestRenderAll();
+          throw error;
+        }
+        propsRef.current.onImageSelectionChange?.({ token, colors: result.colors });
       };
       const restore = async (direction: number) => {
         if (locked || disposed || drawing || propsRef.current.disabled) return;
@@ -925,6 +985,16 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const selectionChanged = () => {
         if (replacingText) return;
         const selected = c.getActiveObjects();
+        imageSelectionToken = ++nextImageSelectionToken;
+        const image = selected.length === 1 ? selected[0] as ColoredObject : undefined;
+        if (image instanceof fabric.FabricImage && !image.excludeFromExport && isImportedImageMetadata(image as ColoredObject)) {
+          try {
+            propsRef.current.onImageSelectionChange?.({ token: imageSelectionToken, colors: imagePixelPalette(readImagePixels(image)) });
+          } catch (error) {
+            propsRef.current.onImageSelectionChange?.(null);
+            setError(error instanceof Error ? error.message : "The image cannot be recolored.");
+          }
+        } else propsRef.current.onImageSelectionChange?.(null);
         propsRef.current.onSingleSelectionChange?.(selected.length === 1 && !selected[0].excludeFromExport);
         const active = c.getActiveObject() as ColoredObject | undefined;
         if (active && handles.includes(active)) {
@@ -1027,7 +1097,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       controllerRef.current = {
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
-        clear, deleteSelection, moveSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage,
+        clear, deleteSelection, moveSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };
       configure();
       setReady(true);
