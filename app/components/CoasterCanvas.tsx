@@ -18,6 +18,7 @@ export interface Props {
   brushSize: number;
   drawingShape: DrawingShapeSettings;
   oppositeThroughImage?: string;
+  oppositeThroughColors?: string[];
   stamp: Stamp;
   stampSize: number;
   textValue: string;
@@ -54,7 +55,7 @@ const hints: Record<Tool, string> = {
   polygon: "Drag to draw a filled polygon or star using the shape settings.",
   circle: "Drag to draw a filled circle.",
   spline: "Click at least 5 points, then right-click or choose Finish spline. Escape cancels.",
-  fill: "Click a connected color region in the workspace. Fill flattens the design; undo restores objects.",
+  fill: "Click a connected color region in the workspace. Fill adds a surface layer without changing existing objects.",
   eraser: "Drag to erase to transparency. Erasing flattens the current design; undo restores objects.",
   stamp: "Click to place a stamp. Use Select to move, resize, or rotate it.",
   text: "Click the workspace to place text. Select it afterward to rotate, move, or resize.",
@@ -582,15 +583,37 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         configure();
         commit(action);
       };
-      const fill = (position: XY) => {
+      const fill = async (position: XY) => {
+        const settings = propsRef.current;
         const image = raster();
         const context = image.getContext("2d", { willReadFrequently: true });
         if (!context) return;
+        const colors = palette();
+        const color = selectedColor();
+        if (settings.params.doubleSided && settings.oppositeThroughImage) {
+          setLocked(true);
+          try {
+            const reflected = new Image();
+            reflected.src = settings.oppositeThroughImage;
+            await reflected.decode();
+            if (disposed) return;
+            // This matches the non-selectable SVG background in workspace coordinates.
+            context.save();
+            context.globalCompositeOperation = "destination-over";
+            context.translate(WORKSPACE_SIZE, 0);
+            context.scale(-1, 1);
+            context.drawImage(reflected, 0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE);
+            context.restore();
+            colors.push(...(settings.oppositeThroughColors ?? []));
+          } finally {
+            if (!disposed) setLocked(false);
+          }
+        }
         const mask = document.createElement("canvas");
         mask.width = mask.height = WORKSPACE_SIZE;
         const maskContext = mask.getContext("2d");
         if (!maskContext) return;
-        const boundary = shapePoints(propsRef.current.params);
+        const boundary = shapePoints(settings.params);
         maskContext.beginPath();
         boundary.forEach((point, index) => {
           const rasterPoint = sceneToWorkspace({ x: point[0], y: point[1] });
@@ -602,13 +625,19 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const data = context.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE);
         const shapeMask = maskContext.getImageData(0, 0, WORKSPACE_SIZE, WORKSPACE_SIZE).data;
         const fillMask = mergeFillMask(shapeMask, data.data);
-        const colors = palette();
-        const color = selectedColor();
+        const output = maskContext.createImageData(WORKSPACE_SIZE, WORKSPACE_SIZE);
         if (floodFill(data, fillMask,
           sceneToWorkspace(position), color,
-          normalizeHex(propsRef.current.params.supportColor) ?? "#202020", colors)) {
-          context.putImageData(data, 0, 0);
-          replaceRaster(image, [...colors, color], "Fill region");
+          normalizeHex(settings.params.supportColor) ?? "#202020", colors, output.data)) {
+          maskContext.putImageData(output, 0, 0);
+          const object = new fabric.FabricImage(mask, {
+            left: -WORKSPACE_MARGIN, top: -WORKSPACE_MARGIN, originX: "left", originY: "top",
+          }) as ColoredObject;
+          object.coasterPalette = [color];
+          c.discardActiveObject();
+          c.add(object);
+          configure();
+          commit("Fill region");
         }
       };
       const erase = () => {
@@ -666,7 +695,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             point.x >= SIZE + WORKSPACE_MARGIN || point.y >= SIZE + WORKSPACE_MARGIN) return;
         setError("");
         if (tool === "fill") {
-          try { fill(point); } catch { setError("The region could not be filled. Please try again."); }
+          void fill(point).catch(() => {
+            if (!disposed) setError("The region could not be filled. Please try again.");
+          });
           return;
         }
         if (tool === "text") {
@@ -951,6 +982,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         replacingText = true;
         c.setActiveObject(selectedText);
         replacingText = false;
+        propsRef.current.onSingleSelectionChange?.(true);
         showTextControls();
         commit("Move text control point");
       };

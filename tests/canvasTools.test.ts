@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
+import { floodFill, mergeFillMask, normalizeHex, previewFaceFlip, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../app/utils/canvasSize.ts";
 
 function raster(width: number, height: number) {
@@ -10,6 +10,16 @@ function raster(width: number, height: number) {
 function pixel(image: ImageData, x: number, y: number) {
   return [...image.data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4)];
 }
+
+test("top and underside views reflect each face consistently with physical mesh coordinates", () => {
+  for (const mirror of [false, true]) for (const bottom of [false, true]) {
+    for (const source of ["front", "back"] as const) {
+      const physicalFlip = source === "front" ? mirror : !mirror;
+      assert.equal(previewFaceFlip(mirror, bottom, source), physicalFlip !== bottom);
+    }
+    assert.equal(previewFaceFlip(mirror, bottom, bottom ? "back" : "front"), mirror);
+  }
+});
 
 test("hex normalization rejects arbitrary paint and expands shorthand", () => {
   assert.equal(normalizeHex("#aBc"), "#AABBCC");
@@ -101,4 +111,41 @@ test("raster palette retains filament identities and drops erased colors", () =>
   const data = new Uint8ClampedArray([216, 40, 35, 255, 30, 58, 138, 0, 220, 38, 38, 200]);
   assert.deepEqual(rasterPalette(data, ["#DC2626", "#1E3A8A", "#DC2626"]), ["#DC2626"]);
   assert.deepEqual(rasterPalette(new Uint8ClampedArray(16), ["#DC2626"]), []);
+});
+
+test("composite fill writes only its connected mask and preserves the sampled artwork", () => {
+  const composite = raster(7, 3);
+  const bounds = raster(7, 3);
+  bounds.data.fill(255);
+  // Reflected through-color divides the base; local surface artwork covers its center.
+  for (let y = 0; y < 3; y++) composite.data.set([220, 38, 38, 255], (y * 7 + 3) * 4);
+  composite.data.set([30, 58, 138, 255], (1 * 7 + 3) * 4);
+  const original = composite.data.slice();
+  const output = raster(7, 3);
+  assert(floodFill(composite, bounds.data, { x: 1, y: 1 },
+    "#15803D", "#202020", ["#DC2626", "#1E3A8A"], output.data));
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 7; x++) {
+    assert.deepEqual(pixel(output, x, y), x < 3 ? [21, 128, 61, 255] : [0, 0, 0, 0]);
+  }
+  assert.deepEqual(composite.data, original);
+  const localFill = raster(7, 3);
+  assert(floodFill(composite, bounds.data, { x: 3, y: 1 },
+    "#15803D", "#202020", ["#DC2626", "#1E3A8A"], localFill.data));
+  assert.deepEqual(pixel(localFill, 3, 1), [21, 128, 61, 255]);
+  assert.deepEqual(pixel(localFill, 3, 0), [0, 0, 0, 0]);
+  assert.deepEqual(composite.data, original);
+});
+
+test("surface fill retains mask alpha and ignores excluded pixels and unchanged colors", () => {
+  const composite = raster(3, 1);
+  const bounds = raster(3, 1);
+  bounds.data.set([0, 0, 0, 128, 0, 0, 0, 255, 0, 0, 0, 0]);
+  const output = raster(3, 1);
+  assert(floodFill(composite, bounds.data, { x: 0, y: 0 },
+    "#DC2626", "#202020", [], output.data));
+  assert.deepEqual(pixel(output, 0, 0), [220, 38, 38, 128]);
+  assert.deepEqual(pixel(output, 1, 0), [220, 38, 38, 255]);
+  assert.deepEqual(pixel(output, 2, 0), [0, 0, 0, 0]);
+  assert.equal(floodFill(output, bounds.data, { x: 1, y: 0 },
+    "#DC2626", "#202020", ["#DC2626"], raster(3, 1).data), false);
 });

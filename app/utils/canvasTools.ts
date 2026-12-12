@@ -1,5 +1,10 @@
 export type XY = { x: number; y: number };
 
+/** Map a face's artwork into a top or underside view of the physical coaster. */
+export function previewFaceFlip(mirror: boolean, bottom: boolean, source: "front" | "back"): boolean {
+  return mirror !== (bottom ? source === "front" : source === "back");
+}
+
 export function normalizeHex(value: string): string | null {
   if (/^#[0-9a-f]{6}$/i.test(value)) return value.toUpperCase();
   if (/^#[0-9a-f]{3}$/i.test(value)) {
@@ -32,6 +37,8 @@ export function splinePath(points: XY[]): string {
  * the design palette absorbs antialias fringes without merging distinct filaments.
  * Transparent pixels are sampled over the support color, but remain transparent
  * everywhere outside the filled region.
+ * With an output mask, leave the sampled composite untouched and paint only
+ * the connected region into that transparent surface layer.
  */
 export function floodFill(
   image: ImageData,
@@ -40,8 +47,12 @@ export function floodFill(
   color: string,
   support: string,
   palette: string[],
+  output?: Uint8ClampedArray,
 ): boolean {
   const { width, height, data } = image;
+  if (output && (output.length !== data.length || output === data)) {
+    throw new Error("The fill output must be a separate matching RGBA buffer.");
+  }
   const x = Math.floor(start.x);
   const y = Math.floor(start.y);
   if (x < 0 || y < 0 || x >= width || y >= height) return false;
@@ -91,10 +102,11 @@ export function floodFill(
         data[offset + 2] !== replacement[2] || data[offset + 3] !== alpha) {
       changed = true;
     }
-    data[offset] = replacement[0];
-    data[offset + 1] = replacement[1];
-    data[offset + 2] = replacement[2];
-    data[offset + 3] = alpha;
+    const destination = output ?? data;
+    destination[offset] = replacement[0];
+    destination[offset + 1] = replacement[1];
+    destination[offset + 2] = replacement[2];
+    destination[offset + 3] = alpha;
     const column = pixel % width;
     if (column > 0) enqueue(pixel - 1);
     if (column + 1 < width) enqueue(pixel + 1);

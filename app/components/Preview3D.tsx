@@ -4,18 +4,19 @@ import { useId, useState } from "react";
 import { shapePoints } from "../utils/geometry";
 import type { CoasterParams, DesignSnapshot } from "../utils/types";
 import { WORKSPACE_MARGIN, WORKSPACE_SIZE } from "../utils/canvasSize";
+import { previewFaceFlip } from "../utils/canvasTools";
 
 export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapshot | null; params: CoasterParams }) {
   const mask = useId().replaceAll(":", "");
   const clip = `${mask}-clip`;
   const [bottom, setBottom] = useState(false);
-  const mirrored = params.mirrorImage !== (bottom && params.doubleSided);
-  const throughMirrored = params.mirrorImage !== bottom;
+  const mirrored = previewFaceFlip(params.mirrorImage, bottom, bottom && params.doubleSided ? "back" : "front");
+  const throughMirrored = previewFaceFlip(params.mirrorImage, bottom, "front");
   const frontImage = snapshot?.image;
   const backImage = snapshot?.back ? snapshot.back.image : snapshot?.surfaceOnlyImage ?? frontImage;
   const surfaceImage = bottom && params.doubleSided ? backImage : frontImage;
   const backThroughImage = params.doubleSided ? snapshot?.back?.throughColorImage : undefined;
-  const undersideView = bottom && params.doubleSided && !!snapshot?.back;
+  const undersideView = bottom && params.doubleSided;
   const points = shapePoints({ ...params, diameter: Number.isFinite(params.diameter) ? params.diameter : 100, height: Number.isFinite(params.height) ? params.height : 80 }).map(([x, y]) => [undersideView ? 600 - x : x, y].join(",")).join(" ");
   const frontMaskFlip = params.mirrorImage !== undersideView;
   const backMaskFlip = !frontMaskFlip;
@@ -37,9 +38,11 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
         </defs>
         <rect x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN + 13} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} fill="#a5a29b" mask={`url(#${mask})`} />
         <rect x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} fill={params.supportColor} mask={`url(#${mask})`} />
-        {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={!throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
-        {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
-        {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={mirrored ? "translate(600 0) scale(-1 1)" : undefined} clipPath={!params.extendBase ? `url(#${clip})` : undefined} />}
+        <g clipPath={!params.extendBase ? `url(#${clip})` : undefined}>
+          {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={!throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
+          {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
+          {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={mirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
+        </g>
         <polygon points={points} fill="none" stroke="#181813" strokeOpacity=".15" strokeWidth="2" />
       </svg>
       <div className="preview-views" role="group" aria-label="Preview side"><button type="button" className={!bottom ? "active" : ""} aria-pressed={!bottom} onClick={() => setBottom(false)}>Top</button><button type="button" className={bottom ? "active" : ""} aria-pressed={bottom} onClick={() => setBottom(true)}>Underside</button></div>

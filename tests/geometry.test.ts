@@ -40,6 +40,7 @@ test("dragged polygon and star preserve physical shape parameters and drag direc
     assert(drawingShapePoints(star, [0, 0], [200, 200], 0.25).length >= 5);
   }
   assert.deepEqual(drawingShapePoints({ ...shape, shape: "star", starDepth: 100 }, [0, 0], [10, 10], 0.25), []);
+  assert(drawingShapePoints({ ...shape, starDepth: NaN, innerCornerRadius: NaN }, [0, 0], [100, 100], 0.25).length > 0);
 });
 
 test("composited face artwork preserves through-image layer priority in physical slabs", async () => {

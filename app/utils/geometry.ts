@@ -233,8 +233,9 @@ export function drawingShapePoints(settings: DrawingShapeSettings, start: Point,
   if (!(size > 0) || !(mmPerPixel > 0) || !Number.isFinite(mmPerPixel)) return [];
   const params: CoasterParams = { ...defaults, ...settings, diameter: size * mmPerPixel, height: Math.abs(dy) * mmPerPixel };
   if (settings.shape === "polygon" && !settings.polygonEqualSides && !(params.height > 0)) return [];
-  const values = [settings.starDepth, settings.innerCornerRadius, settings.outerCornerRadius];
-  if (values.some((value) => !Number.isFinite(value)) || settings.innerCornerRadius < 0 || settings.outerCornerRadius < 0) return [];
+  if (!Number.isFinite(settings.outerCornerRadius) || settings.outerCornerRadius < 0) return [];
+  if (settings.shape === "star" && (!Number.isFinite(settings.starDepth) ||
+      !Number.isFinite(settings.innerCornerRadius) || settings.innerCornerRadius < 0)) return [];
   const limits = starDepthLimits(params);
   if (settings.shape === "star" && (settings.starDepth < limits.min || settings.starDepth > limits.max)) return [];
   const scale = physicalScale(params) / (DESIGN_SIZE * mmPerPixel);
