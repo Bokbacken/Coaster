@@ -1,17 +1,18 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
 import { drawingShapePoints, physicalScale, shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
-import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, Stamp, Tool, WordArtStyle } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, ObjectClipboard, Stamp, Tool, WordArtStyle } from "../utils/types";
 import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
 import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "../utils/imageProcessing";
 import { drawingShapeSettings, isEditableDrawingShape, type EditableDrawingShape } from "../utils/drawingShape";
+import { serializeSelection } from "../utils/objectClipboard";
 import type { ImageSelection } from "../utils/types";
 
 export interface Props {
@@ -38,6 +39,10 @@ export interface Props {
   textShadowOffsetMm: number;
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   onSingleSelectionChange?: (selected: boolean) => void;
+  onSelectionChange?: (selected: boolean) => void;
+  clipboard: RefObject<ObjectClipboard | null>;
+  onClipboardChange: () => void;
+  onPaste: () => void;
   onImageSelectionChange?: (selection: ImageSelection | null) => void;
   onDrawingShapeSelectionChange?: (selection: { settings: DrawingShapeSettings; color: string } | null) => void;
   disabled?: boolean;
@@ -82,6 +87,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     redo: () => controllerRef.current?.redo(),
     clear: () => controllerRef.current?.clear(),
     deleteSelection: () => controllerRef.current?.deleteSelection(),
+    copySelection: () => controllerRef.current?.copySelection(),
+    pasteSelection: () => controllerRef.current?.pasteSelection(),
     moveSelection: (direction) => controllerRef.current?.moveSelection(direction),
     getProjectCanvas: () => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
@@ -480,6 +487,72 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         propsRef.current.onBusyChange?.(value);
         configure();
         notifyHistory();
+      };
+      const copySelection = () => {
+        if (locked || drawing || propsRef.current.disabled || propsRef.current.active === false) return false;
+        try {
+          const items = serializeSelection(c.getObjects(), c.getActiveObjects());
+          if (!items.length) return false;
+          propsRef.current.clipboard.current = {
+            objects: items,
+            token: `Coaster Studio objects ${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            pastes: 0,
+          };
+          propsRef.current.onClipboardChange();
+          setError("");
+          return true;
+        } catch {
+          setError("The selection could not be copied.");
+          return false;
+        }
+      };
+      let writingClipboard = false;
+      const copyFromButton = () => {
+        if (!copySelection()) return;
+        writingClipboard = true;
+        let copied = false;
+        try {
+          copied = document.execCommand("copy");
+        } finally {
+          writingClipboard = false;
+        }
+        if (!copied && navigator.clipboard?.writeText) {
+          const token = propsRef.current.clipboard.current?.token;
+          if (token) void navigator.clipboard.writeText(token).catch(() => {});
+        }
+      };
+      const pasteSelection = async () => {
+        const clipboard = propsRef.current.clipboard.current;
+        const isActive = () => propsRef.current.active !== false;
+        if (!clipboard || locked || drawing || disposed || propsRef.current.disabled || !isActive()) return;
+        propsRef.current.onPaste();
+        setLocked(true);
+        try {
+          const copies = await fabric.util.enlivenObjects<FabricObject>(
+            clipboard.objects.map(({ json }) => JSON.parse(json)), { signal: abort.signal },
+          );
+          if (disposed || !isActive()) return;
+          const offset = (clipboard.pastes + 1) * 20;
+          copies.forEach((object, index) => {
+            const matrix = [...clipboard.objects[index].matrix] as [number, number, number, number, number, number];
+            matrix[4] += offset;
+            matrix[5] += offset;
+            fabric.util.applyTransformToObject(object, matrix);
+            object.set({ selectable: true, evented: true });
+            object.setCoords();
+          });
+          c.discardActiveObject();
+          c.add(...copies);
+          clipboard.pastes++;
+          setLocked(false);
+          c.setActiveObject(copies.length === 1 ? copies[0] : new fabric.ActiveSelection(copies, { canvas: c }));
+          c.requestRenderAll();
+          commit("Paste selection");
+        } catch {
+          if (!disposed) setError("The selection could not be pasted.");
+        } finally {
+          if (!disposed && locked) setLocked(false);
+        }
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
@@ -1038,6 +1111,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const selectionChanged = () => {
         if (replacingText || replacingShape) return;
         const selected = c.getActiveObjects();
+        propsRef.current.onSelectionChange?.(selected.some((object) => !object.excludeFromExport));
         imageSelectionToken = ++nextImageSelectionToken;
         const image = selected.length === 1 ? selected[0] as ColoredObject : undefined;
         if (image instanceof fabric.FabricImage && !image.excludeFromExport && isImportedImageMetadata(image as ColoredObject)) {
@@ -1124,16 +1198,40 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.setActiveObject(selectedText);
         replacingText = false;
         propsRef.current.onSingleSelectionChange?.(true);
+        propsRef.current.onSelectionChange?.(true);
         showTextControls();
         commit("Move text control point");
       };
       const textChanged = () => commit("Edit text");
       const contextMenu = (event: Event) => event.preventDefault();
+      const editableTarget = (target: EventTarget | null) => target instanceof Element &&
+        !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
+      const copy = (event: ClipboardEvent) => {
+        if (event.defaultPrevented || (!writingClipboard && editableTarget(event.target)) || !event.clipboardData ||
+            propsRef.current.disabled || propsRef.current.active === false || locked || drawing ||
+            (!writingClipboard && window.getSelection()?.toString())) return;
+        if (!writingClipboard && !copySelection()) return;
+        const clipboard = propsRef.current.clipboard.current;
+        if (!clipboard) return;
+        event.clipboardData.setData("text/plain", clipboard.token);
+        event.preventDefault();
+      };
+      const paste = (event: ClipboardEvent) => {
+        if (event.defaultPrevented || editableTarget(event.target) || !event.clipboardData ||
+            propsRef.current.disabled || propsRef.current.active === false || locked || drawing) return;
+        const clipboard = propsRef.current.clipboard.current;
+        if (!clipboard) return;
+        if (Array.from(event.clipboardData.items).some((item) => item.kind === "file" && item.type.startsWith("image/")) ||
+            Array.from(event.clipboardData.files).some((file) => file.type.startsWith("image/"))) return;
+        if (event.clipboardData.getData("text/plain") !== clipboard.token &&
+            (event.clipboardData.types.length || event.clipboardData.files.length)) return;
+        event.preventDefault();
+        void pasteSelection();
+      };
       const keyDown = (event: KeyboardEvent) => {
         if (propsRef.current.disabled || propsRef.current.active === false) return;
         const target = event.target;
-        if (target instanceof Element &&
-            target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        if (editableTarget(target)) return;
         if (event.altKey) return;
         const key = event.key.toLowerCase();
         if (key === "escape") {
@@ -1165,10 +1263,12 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       c.on("text:changed", textChanged);
       c.upperCanvasEl.addEventListener("contextmenu", contextMenu);
       window.addEventListener("keydown", keyDown);
+      window.addEventListener("copy", copy);
+      window.addEventListener("paste", paste);
       controllerRef.current = {
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
-        clear, deleteSelection, moveSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
+        clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection, configure, finishSpline, getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };
       configure();
       setReady(true);
@@ -1179,6 +1279,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         window.removeEventListener("scroll", updateOffset, true);
         if (locked) propsRef.current.onBusyChange?.(false);
         window.removeEventListener("keydown", keyDown);
+        window.removeEventListener("copy", copy);
+        window.removeEventListener("paste", paste);
         c.upperCanvasEl.removeEventListener("contextmenu", contextMenu);
         c.off("mouse:down", down);
         c.off("mouse:move", move);

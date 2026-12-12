@@ -84,11 +84,19 @@ export interface CanvasHandle {
   redo(): void;
   clear(): void;
   deleteSelection(): void;
+  copySelection(): void;
+  pasteSelection(): void;
   moveSelection(direction: -1 | 1): void;
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
   addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
   recolorImportedImage(selection: number, source: string, target: string): void;
+}
+
+export interface ObjectClipboard {
+  objects: { json: string; matrix: [number, number, number, number, number, number] }[];
+  token: string;
+  pastes: number;
 }
 
 export interface ImageSelection {
