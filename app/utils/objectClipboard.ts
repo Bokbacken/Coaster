@@ -8,3 +8,9 @@ export function serializeSelection(objects: FabricObject[], selectedObjects: Fab
     matrix: [...object.calcTransformMatrix()] as [number, number, number, number, number, number],
   }));
 }
+
+export function nextPasteOffset(clipboard: ObjectClipboard, face: 0 | 1) {
+  const previousPastes = clipboard.pastesByFace[face];
+  clipboard.pastesByFace[face]++;
+  return (previousPastes + (face === clipboard.copiedFace ? 1 : 0)) * 20;
+}

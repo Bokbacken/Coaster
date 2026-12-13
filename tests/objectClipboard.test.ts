@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ActiveSelection, Rect } from "fabric";
-import { serializeSelection } from "../app/utils/objectClipboard.ts";
+import { nextPasteOffset, serializeSelection } from "../app/utils/objectClipboard.ts";
 
 test("copy preserves layer order and metadata, excluding editing helpers", () => {
   const first = new Rect({ left: 30, top: 40, width: 20, height: 20, fill: "red" });
@@ -27,4 +27,17 @@ test("copy captures scene transforms for a transformed multi-selection", () => {
   const copied = serializeSelection([first, second], [first, second]);
   assert.deepEqual(copied.map((item) => item.matrix), matrices);
   assert.notDeepEqual(copied[0].matrix, first.calcOwnMatrix());
+});
+
+test("pasting to the other face preserves the copied position", () => {
+  const clipboard = {
+    objects: [],
+    token: "clipboard",
+    copiedFace: 0 as const,
+    pastesByFace: [0, 0] as [number, number],
+  };
+  assert.equal(nextPasteOffset(clipboard, 1), 0);
+  assert.equal(nextPasteOffset(clipboard, 1), 20);
+  assert.equal(nextPasteOffset(clipboard, 0), 20);
+  assert.equal(nextPasteOffset(clipboard, 0), 40);
 });

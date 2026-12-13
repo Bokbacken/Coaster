@@ -103,7 +103,8 @@ export interface CanvasHandle {
 export interface ObjectClipboard {
   objects: { json: string; matrix: [number, number, number, number, number, number] }[];
   token: string;
-  pastes: number;
+  copiedFace: 0 | 1;
+  pastesByFace: [number, number];
 }
 
 export interface SelectionCapabilities {

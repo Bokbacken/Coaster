@@ -12,10 +12,11 @@ import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
 import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "../utils/imageProcessing";
 import { drawingShapeSettings, isEditableDrawingShape, type EditableDrawingShape } from "../utils/drawingShape";
-import { serializeSelection } from "../utils/objectClipboard";
+import { nextPasteOffset, serializeSelection } from "../utils/objectClipboard";
 import type { ImageSelection } from "../utils/types";
 
 export interface Props {
+  face: 0 | 1;
   params: CoasterParams;
   tool: Tool;
   color: string;
@@ -554,7 +555,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           propsRef.current.clipboard.current = {
             objects: items,
             token: `Coaster Studio objects ${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            pastes: 0,
+            copiedFace: propsRef.current.face,
+            pastesByFace: [0, 0],
           };
           propsRef.current.onClipboardChange();
           setError("");
@@ -590,7 +592,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             clipboard.objects.map(({ json }) => JSON.parse(json)), { signal: abort.signal },
           );
           if (disposed || !isActive()) return;
-          const offset = (clipboard.pastes + 1) * 20;
+          const offset = nextPasteOffset(clipboard, propsRef.current.face);
           copies.forEach((object, index) => {
             const matrix = [...clipboard.objects[index].matrix] as [number, number, number, number, number, number];
             matrix[4] += offset;
@@ -601,7 +603,6 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           });
           c.discardActiveObject();
           c.add(...copies);
-          clipboard.pastes++;
           setLocked(false);
           c.setActiveObject(copies.length === 1 ? copies[0] : new fabric.ActiveSelection(copies, { canvas: c }));
           c.requestRenderAll();
