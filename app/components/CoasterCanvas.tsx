@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type RefO
 import type { Canvas, FabricObject, TPointerEventInfo, TPointerEvent } from "fabric";
 import { drawingShapePoints, physicalScale, polygonCentroid, shapePoints } from "../utils/geometry";
 import { bambuColors } from "../utils/colors";
-import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
+import { cropAlphaBounds, floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, ObjectClipboard, SelectionCapabilities, Stamp, Tool, WordArtStyle } from "../utils/types";
 import { layoutCircleGlyphs, layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
@@ -1026,9 +1026,19 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (floodFill(data, fillMask,
           sceneToWorkspace(position), color,
           normalizeHex(settings.params.supportColor) ?? "#202020", colors, output.data)) {
-          maskContext.putImageData(output, 0, 0);
-          const object = new fabric.FabricImage(mask, {
-            left: -WORKSPACE_MARGIN, top: -WORKSPACE_MARGIN, originX: "left", originY: "top",
+          const cropped = cropAlphaBounds(output.data, WORKSPACE_SIZE, WORKSPACE_SIZE);
+          if (!cropped) return;
+          const croppedCanvas = document.createElement("canvas");
+          croppedCanvas.width = cropped.width;
+          croppedCanvas.height = cropped.height;
+          const croppedContext = croppedCanvas.getContext("2d");
+          if (!croppedContext) return;
+          const croppedImage = croppedContext.createImageData(cropped.width, cropped.height);
+          croppedImage.data.set(cropped.data);
+          croppedContext.putImageData(croppedImage, 0, 0);
+          const object = new fabric.FabricImage(croppedCanvas, {
+            left: cropped.left - WORKSPACE_MARGIN, top: cropped.top - WORKSPACE_MARGIN,
+            originX: "left", originY: "top", perPixelTargetFind: true,
           }) as ColoredObject;
           object.coasterPalette = [color];
           c.discardActiveObject();

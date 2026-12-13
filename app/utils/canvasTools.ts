@@ -150,6 +150,31 @@ export function mergeFillMask(shape: Uint8ClampedArray, artwork: Uint8ClampedArr
   return mask;
 }
 
+/** Crop a transparent RGBA raster to its opaque pixel bounds. */
+export function cropAlphaBounds(data: Uint8ClampedArray, width: number, height: number) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+      data.length !== width * height * 4) {
+    throw new Error("The fill image dimensions must match its RGBA data.");
+  }
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!data[(y * width + x) * 4 + 3]) continue;
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  if (right < left || bottom < top) return null;
+  const croppedWidth = right - left + 1;
+  const croppedHeight = bottom - top + 1;
+  const cropped = new Uint8ClampedArray(croppedWidth * croppedHeight * 4);
+  for (let y = 0; y < croppedHeight; y++) {
+    const start = ((top + y) * width + left) * 4;
+    cropped.set(data.subarray(start, start + croppedWidth * 4), y * croppedWidth * 4);
+  }
+  return { left, top, width: croppedWidth, height: croppedHeight, data: cropped };
+}
+
 /** Recover original filament identities after destructive raster editing. */
 export function rasterPalette(data: Uint8ClampedArray, palette: string[]): string[] {
   const colors = [...new Set(palette)];

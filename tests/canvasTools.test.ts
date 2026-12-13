@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { floodFill, mergeFillMask, normalizeHex, previewFaceFlip, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
+import { cropAlphaBounds, floodFill, mergeFillMask, normalizeHex, previewFaceFlip, rasterPalette, splinePath } from "../app/utils/canvasTools.ts";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../app/utils/canvasSize.ts";
 
 function raster(width: number, height: number) {
@@ -167,4 +167,16 @@ test("surface fill retains mask alpha and ignores excluded pixels and unchanged 
   assert.deepEqual(pixel(output, 2, 0), [0, 0, 0, 0]);
   assert.equal(floodFill(output, bounds.data, { x: 1, y: 0 },
     "#DC2626", "#202020", ["#DC2626"], raster(3, 1).data), false);
+});
+
+test("crops filled rasters to nontransparent pixels and preserves their workspace offset", () => {
+  const image = raster(5, 4);
+  image.data.set([1, 2, 3, 255], (1 * 5 + 2) * 4);
+  image.data.set([4, 5, 6, 128], (2 * 5 + 3) * 4);
+  assert.deepEqual(cropAlphaBounds(image.data, 5, 4), {
+    left: 2, top: 1, width: 2, height: 2,
+    data: new Uint8ClampedArray([1, 2, 3, 255, 0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 6, 128]),
+  });
+  assert.equal(cropAlphaBounds(new Uint8ClampedArray(20 * 4), 5, 4), null);
+  assert.throws(() => cropAlphaBounds(new Uint8ClampedArray(4), 2, 2));
 });
