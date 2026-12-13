@@ -58,8 +58,8 @@ test("position locks round-trip on objects and reject non-boolean values", () =>
   const locked = { type: "Rect", width: 10, height: 10, positionLocked: true,
     lockMovementX: true, lockMovementY: true, lockScalingX: true, lockScalingY: true,
     lockRotation: true, lockSkewingX: true, lockSkewingY: true };
-  assert.deepEqual(parse(project({ objects: [locked] })).canvas.objects[0], locked);
-  assert.deepEqual(parse(project({ objects: [{ type: "Rect", width: 10, height: 10 }] })).canvas.objects[0],
+  assert.deepEqual((parse(project({ objects: [locked] })) as { canvas: { objects: unknown[] } }).canvas.objects[0], locked);
+  assert.deepEqual((parse(project({ objects: [{ type: "Rect", width: 10, height: 10 }] })) as { canvas: { objects: unknown[] } }).canvas.objects[0],
     { type: "Rect", width: 10, height: 10 });
   assert.throws(() => validateProjectCanvas({ objects: [{ ...locked, positionLocked: "yes" }] }));
   assert.throws(() => validateProjectCanvas({ objects: [{ ...locked, lockMovementX: 1 }] }));

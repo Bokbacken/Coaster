@@ -1467,7 +1467,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.setActiveObject(selectedText);
         replacingText = false;
         propsRef.current.onSingleSelectionChange?.(true);
-        propsRef.current.onSelectionChange?.({ count: 1, canGroup: false, canUngroup: false });
+        propsRef.current.onSelectionChange?.({ count: 1, canGroup: false, canUngroup: false, positionLocked: false });
         showTextControls();
         commit("Move text control point");
       };
