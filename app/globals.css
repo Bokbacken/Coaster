@@ -40,6 +40,7 @@ h1 { font-size: 22px; font-weight: 700; letter-spacing: -.8px; }
 .toolstrip-history { display: flex; flex: 0 0 auto; gap: 4px; border-left: 1px solid var(--line); padding-left: 10px; }
 .toolstrip-history button { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 18px; }
 .toolstrip-history button:disabled { cursor: not-allowed; opacity: .4; }
+.toolstrip-history button[aria-pressed="true"] { border-color: #6d8e52; background: #eaf3df; }
 .workspace { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; padding: 28px; gap: 24px; }
 .panel { background: white; border: 1px solid var(--line); border-radius: 14px; padding: 20px 17px; }
 .section-heading { display: flex; align-items: center; gap: 8px; padding-bottom: 20px; }

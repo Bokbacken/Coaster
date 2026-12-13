@@ -234,7 +234,8 @@ export default function Home() {
       <div className="toolstrip">
         <span className="toolstrip-label">Tools</span>
         <ToolBar tool={tool} onToolChange={setTool} />
-        <div className="toolstrip-history" aria-label="History">
+        <div className="toolstrip-history" role="group" aria-label="Quick actions">
+          <button type="button" disabled={!selections[side].count || busy || canvasBusy} onClick={() => canvas.current?.togglePositionLock()} title={selections[side].positionLocked ? "Unlock selected objects" : "Lock selected objects"} aria-label={selections[side].positionLocked ? "Unlock selected objects" : "Lock selected objects"} aria-pressed={selections[side].positionLocked}>{selections[side].positionLocked ? "🔓" : "🔒"}</button>
           <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶</button>
           <button type="button" disabled={!history[1] || busy || canvasBusy} onClick={() => canvas.current?.redo()} title="Redo (Y)" aria-label="Redo">↷</button>
         </div>
