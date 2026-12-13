@@ -86,6 +86,7 @@ export function floodFill(
   let read = 0;
   let write = 1;
   let changed = false;
+  let touchesCanvasEdge = false;
   queue[0] = seed;
   visited[seed] = 1;
   const enqueue = (pixel: number) => {
@@ -103,6 +104,9 @@ export function floodFill(
         data[offset + 2] !== replacement[2] || data[offset + 3] !== alpha) {
       changed = true;
     }
+    if (pixel % width === 0 || pixel % width === width - 1 || pixel < width || pixel >= width * (height - 1)) {
+      touchesCanvasEdge = true;
+    }
     const destination = output ?? data;
     destination[offset] = replacement[0];
     destination[offset + 1] = replacement[1];
@@ -115,7 +119,7 @@ export function floodFill(
     if (pixel >= width) enqueue(pixel - width);
     if (pixel + width < width * height) enqueue(pixel + width);
   }
-  if (output && filled && target === 0) {
+  if (output && filled && target === 0 && !touchesCanvasEdge) {
     // Let a new fill overlap one raster pixel of the surrounding contour to hide antialias seams.
     for (let pixel = 0; pixel < filled.length; pixel++) {
       if (!filled[pixel]) continue;
