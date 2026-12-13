@@ -136,6 +136,25 @@ test("composite fill writes only its connected mask and preserves the sampled ar
   assert.deepEqual(composite.data, original);
 });
 
+test("surface fills bleed one pixel under a closed outline without painting the exterior", () => {
+  const image = raster(5, 5);
+  const mask = raster(5, 5);
+  mask.data.fill(255);
+  for (let x = 1; x <= 3; x++) {
+    image.data.set([220, 38, 38, 255], (1 * 5 + x) * 4);
+    image.data.set([220, 38, 38, 255], (3 * 5 + x) * 4);
+  }
+  for (let y = 1; y <= 3; y++) {
+    image.data.set([220, 38, 38, 255], (y * 5 + 1) * 4);
+    image.data.set([220, 38, 38, 255], (y * 5 + 3) * 4);
+  }
+  const output = raster(5, 5);
+  assert(floodFill(image, mask.data, { x: 2, y: 2 }, "#1E3A8A", "#202020", ["#DC2626"], output.data));
+  assert.deepEqual(pixel(output, 2, 1), [30, 58, 138, 255]);
+  assert.deepEqual(pixel(output, 2, 0), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(output, 0, 2), [0, 0, 0, 0]);
+});
+
 test("surface fill retains mask alpha and ignores excluded pixels and unchanged colors", () => {
   const composite = raster(3, 1);
   const bounds = raster(3, 1);

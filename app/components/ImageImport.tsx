@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { cropPixelImage, findSmallImageComponents, imagePixelPalette, processImage, remapImageColors, removeSmallImageComponents, smoothImageContours, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
+import { blendSmallImageComponents, cropPixelImage, findSmallImageComponents, gaussianBlurImage, imagePixelPalette, processImage, remapImageColors, removeSmallImageComponents, smoothImageContours, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
 import { pasteRasterImage, readRasterImage } from "../utils/imageImport";
 import styles from "./imageImport.module.css";
 
@@ -23,6 +23,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   const request = useRef(0);
   const [source, setSource] = useState<PixelImage | null>(null);
   const [colors, setColors] = useState(4);
+  const [blurStrength, setBlurStrength] = useState(0);
   const [smoothness, setSmoothness] = useState(0);
   const [strengthen, setStrengthen] = useState(0);
   const [removeWhite, setRemoveWhite] = useState(false);
@@ -34,7 +35,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   const [alphaThreshold, setAlphaThreshold] = useState(128);
   const [throughColor, setThroughColor] = useState(false);
   const [cropMargins, setCropMargins] = useState({ left: 0, top: 0, right: 0, bottom: 0 });
-  const [removeSmallSelection, setRemoveSmallSelection] = useState<{ image: PixelImage; threshold: number } | null>(null);
+  const [smallComponentAction, setSmallComponentAction] = useState<{ image: PixelImage; threshold: number; mode: "remove" | "blend" } | null>(null);
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
@@ -51,7 +52,8 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   }) : null, [source, limit, selectedColors, strengthen, removeWhite, whiteThreshold,
     alphaThreshold, removeColor, transparentColor, transparentAlpha, colorTolerance]);
   // Mappings belong to one processed result, not to unrelated colors after an adjustment.
-  const smoothedResult = useMemo(() => result ? smoothImageContours(result, smoothness) : null, [result, smoothness]);
+  const blurredResult = useMemo(() => result ? gaussianBlurImage(result, blurStrength) : null, [result, blurStrength]);
+  const smoothedResult = useMemo(() => blurredResult ? smoothImageContours(blurredResult, smoothness) : null, [blurredResult, smoothness]);
   const selected = mappingState?.source === smoothedResult ? mappingState.selected : null;
   const currentMapping = mappingState?.source === smoothedResult ? mappingState.mapping : noMappings;
   const mappedResult = useMemo(() => smoothedResult ? remapImageColors(smoothedResult, currentMapping) : null, [smoothedResult, currentMapping]);
@@ -64,8 +66,14 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
     ? 2 * nozzleSize * 600 * Math.max(croppedResult.width, croppedResult.height) / (500 * coasterScaleMm)
     : 1;
   const smallComponents = useMemo(() => croppedResult ? findSmallImageComponents(croppedResult, minFeaturePixels) : [], [croppedResult, minFeaturePixels]);
-  const removeSmall = !!croppedResult && removeSmallSelection?.image === croppedResult && removeSmallSelection.threshold === minFeaturePixels;
-  const cleanedResult = useMemo(() => croppedResult && removeSmall ? removeSmallImageComponents(croppedResult, minFeaturePixels) : croppedResult, [croppedResult, minFeaturePixels, removeSmall]);
+  const smallAction = croppedResult && smallComponentAction?.image === croppedResult && smallComponentAction.threshold === minFeaturePixels
+    ? smallComponentAction.mode : null;
+  const cleanedResult = useMemo(() => {
+    if (!croppedResult || !smallAction) return croppedResult;
+    return smallAction === "remove"
+      ? removeSmallImageComponents(croppedResult, minFeaturePixels)
+      : blendSmallImageComponents(croppedResult, minFeaturePixels);
+  }, [croppedResult, minFeaturePixels, smallAction]);
   const previewResult = cleanedResult;
   const paletteChoices = useMemo(() => {
     const seen = new Set<string>();
@@ -92,7 +100,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
     setError("");
     setSource(null);
     setCropMargins({ left: 0, top: 0, right: 0, bottom: 0 });
-    setRemoveSmallSelection(null);
+    setSmallComponentAction(null);
     if (!file) { setLoading(false); return; }
     setLoading(true);
     try {
@@ -155,6 +163,9 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
         <label htmlFor={`${id}-strength`}>Strengthen dark contours: {strengthen} px</label>
         <input id={`${id}-strength`} type="range" min="0" max="3" value={strengthen} onChange={(event) => setStrengthen(Number(event.target.value))} />
         <p>Expands darker colors into neighboring lighter or transparent pixels; details may merge.</p>
+        <label htmlFor={`${id}-blur`}>Gaussian blur: {blurStrength.toFixed(1)} px</label>
+        <input id={`${id}-blur`} type="range" min="0" max="3" step="0.5" value={blurStrength} onChange={(event) => setBlurStrength(Number(event.target.value))} />
+        <p>Softens pixel noise before colors are mapped back to the detected palette. More blur can erase narrow details.</p>
         <label htmlFor={`${id}-smoothness`}>Smooth jagged color boundaries: {smoothness} passes</label>
         <input id={`${id}-smoothness`} type="range" min="0" max="3" value={smoothness} onChange={(event) => setSmoothness(Number(event.target.value))} />
         <p>Applies a local pixel majority filter. It smooths raster edges and fills small color gaps, but does not create editable vector paths or guarantee uniform stroke thickness.</p>
@@ -191,7 +202,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
             </label>)}
             <button type="button" disabled={!Object.values(cropMargins).some(Boolean)} onClick={() => {
               setCropMargins({ left: 0, top: 0, right: 0, bottom: 0 });
-              setRemoveSmallSelection(null);
+              setSmallComponentAction(null);
             }}>Reset crop</button>
           </fieldset>
           <canvas ref={previewRef} className={styles.preview} aria-label="Processed image preview" />
@@ -201,7 +212,8 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
               {smallComponents.slice(0, 12).map((component, index) => <li key={`${component.color}-${index}`}>{component.color}: {component.width} × {component.height} px, {component.pixels} px area</li>)}
             </ul>
             {smallComponents.length > 12 && <p>{smallComponents.length - 12} more flagged details.</p>}
-            <button type="button" onClick={() => setRemoveSmallSelection(removeSmall ? null : { image: croppedResult, threshold: minFeaturePixels })}>{removeSmall ? "Restore flagged details" : `Remove all ${smallComponents.length} flagged details`}</button>
+            <button type="button" onClick={() => setSmallComponentAction(smallAction === "remove" ? null : { image: croppedResult, threshold: minFeaturePixels, mode: "remove" })}>{smallAction === "remove" ? "Restore flagged details" : `Remove all ${smallComponents.length} flagged details`}</button>
+            <button type="button" onClick={() => setSmallComponentAction(smallAction === "blend" ? null : { image: croppedResult, threshold: minFeaturePixels, mode: "blend" })}>{smallAction === "blend" ? "Restore flagged details" : `Blend flagged details into surroundings`}</button>
           </div>}
           <p>Click a detected color, then choose a filament. Multiple colors can share one filament. Changing image processing resets these mappings.</p>
           <div className={styles.palette} role="group" aria-label="Detected image colors">

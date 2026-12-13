@@ -85,6 +85,62 @@ export function removeSmallImageComponents(image: PixelImage, minDimension: numb
   return { ...result, colors: imagePixelPalette(result), removed: components.length };
 }
 
+/** Replace each flagged component with its most common opaque boundary color. */
+export function blendSmallImageComponents(image: PixelImage, minDimension: number): PixelImage & { colors: string[]; replaced: number } {
+  validatePixelImage(image);
+  const { width, height } = image;
+  const { components } = analyzeSmallComponents(image, minDimension, false);
+  const data = new Uint8ClampedArray(image.data);
+  const visited = new Uint8Array(width * height);
+  const queue = new Int32Array(width * height);
+  const flagged = new Set(components.map((component) => `${component.color}:${component.width}:${component.height}:${component.pixels}`));
+  let replaced = 0;
+  for (let start = 0; start < width * height; start++) {
+    const startPixel = start * 4;
+    if (visited[start] || image.data[startPixel + 3] === 0) continue;
+    const r = image.data[startPixel], g = image.data[startPixel + 1], b = image.data[startPixel + 2];
+    let head = 0, tail = 0, minX = width, minY = height, maxX = -1, maxY = -1;
+    queue[tail++] = start;
+    visited[start] = 1;
+    while (head < tail) {
+      const index = queue[head++];
+      const x = index % width, y = Math.floor(index / width);
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      for (const neighbor of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
+        y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
+        if (neighbor < 0 || visited[neighbor]) continue;
+        const p = neighbor * 4;
+        if (image.data[p + 3] === 0 || image.data[p] !== r || image.data[p + 1] !== g || image.data[p + 2] !== b) continue;
+        visited[neighbor] = 1;
+        queue[tail++] = neighbor;
+      }
+    }
+    const componentWidth = maxX - minX + 1, componentHeight = maxY - minY + 1;
+    const key = `${hex(r, g, b)}:${componentWidth}:${componentHeight}:${tail}`;
+    if (!flagged.has(key)) continue;
+    const boundary = new Map<number, { count: number; color: readonly [number, number, number, number] }>();
+    for (let i = 0; i < tail; i++) {
+      const index = queue[i], x = index % width, y = Math.floor(index / width);
+      for (const neighbor of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
+        y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
+        if (neighbor < 0) continue;
+        const p = neighbor * 4;
+        if (image.data[p + 3] && image.data[p] === r && image.data[p + 1] === g && image.data[p + 2] === b) continue;
+        const colorKey = ((image.data[p] << 24) | (image.data[p + 1] << 16) | (image.data[p + 2] << 8) | image.data[p + 3]) >>> 0;
+        const entry = boundary.get(colorKey);
+        if (entry) entry.count++;
+        else boundary.set(colorKey, { count: 1, color: [image.data[p], image.data[p + 1], image.data[p + 2], image.data[p + 3]] });
+      }
+    }
+    const replacement = [...boundary.values()].sort((a, b) => b.count - a.count)[0]?.color;
+    if (!replacement) continue;
+    for (let i = 0; i < tail; i++) data.set(replacement, queue[i] * 4);
+    replaced++;
+  }
+  const result = { width, height, data };
+  return { ...result, colors: imagePixelPalette(result), replaced };
+}
+
 /** Apply a discrete 3×3 majority filter to opaque/transparent color regions without inventing colors. */
 export function smoothImageContours(image: PixelImage, iterations: number): PixelImage & { colors: string[] } {
   validatePixelImage(image);
@@ -116,6 +172,61 @@ export function smoothImageContours(image: PixelImage, iterations: number): Pixe
       if (winner !== currentKey && winningCount >= 5) next.set(colors.get(winner)!, current);
     }
     data = next;
+  }
+  const result = { width: image.width, height: image.height, data };
+  return { ...result, colors: imagePixelPalette(result) };
+}
+
+/** Gaussian blur followed by palette quantization; keeps the original opaque/transparent mask and colors. */
+export function gaussianBlurImage(image: PixelImage, strength: number): PixelImage & { colors: string[] } {
+  validatePixelImage(image);
+  const sigma = Math.min(3, Math.max(0, Number.isFinite(strength) ? strength : 0));
+  if (sigma === 0) return { ...image, data: new Uint8ClampedArray(image.data), colors: imagePixelPalette(image) };
+  const radius = Math.max(1, Math.ceil(sigma * 2));
+  const kernel = Array.from({ length: radius * 2 + 1 }, (_, index) => {
+    const distance = index - radius;
+    return Math.exp(-(distance * distance) / (2 * sigma * sigma));
+  });
+  const total = kernel.reduce((sum, weight) => sum + weight, 0);
+  const normalized = kernel.map((weight) => weight / total);
+  const palette = imagePixelPalette(image);
+  const candidates = palette.map((color) => [
+    parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16),
+  ]);
+  const horizontal = new Float32Array(image.data.length);
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const offset = (y * image.width + x) * 4;
+    for (let channel = 0; channel < 4; channel++) {
+      let sum = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const sx = Math.max(0, Math.min(image.width - 1, x + k));
+        const source = (y * image.width + sx) * 4;
+        const alpha = image.data[source + 3] / 255;
+        sum += (channel === 3 ? image.data[source + 3] : image.data[source + channel] * alpha) * normalized[k + radius];
+      }
+      horizontal[offset + channel] = sum;
+    }
+  }
+  const data = new Uint8ClampedArray(image.data.length);
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const offset = (y * image.width + x) * 4;
+    let alpha = 0, channels = [0, 0, 0];
+    for (let k = -radius; k <= radius; k++) {
+      const sy = Math.max(0, Math.min(image.height - 1, y + k));
+      const p = (sy * image.width + x) * 4;
+      alpha += horizontal[p + 3] * normalized[k + radius];
+      for (let channel = 0; channel < 3; channel++) channels[channel] += horizontal[p + channel] * normalized[k + radius];
+    }
+    if (alpha < 128) continue;
+    const opacity = alpha / 255;
+    channels = channels.map((channel) => channel / opacity);
+    let best = 0, distance = Infinity;
+    candidates.forEach((candidate, index) => {
+      const d = candidate.reduce((sum, channel, c) => sum + (channel - channels[c]) ** 2, 0);
+      if (d < distance) { best = index; distance = d; }
+    });
+    const color = candidates[best];
+    data[offset] = color[0]; data[offset + 1] = color[1]; data[offset + 2] = color[2]; data[offset + 3] = 255;
   }
   const result = { width: image.width, height: image.height, data };
   return { ...result, colors: imagePixelPalette(result) };

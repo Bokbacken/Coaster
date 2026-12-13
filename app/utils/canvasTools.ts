@@ -82,6 +82,7 @@ export function floodFill(
   const target = classify(seed);
   const queue = new Uint32Array(width * height);
   const visited = new Uint8Array(width * height);
+  const filled = output ? new Uint8Array(width * height) : null;
   let read = 0;
   let write = 1;
   let changed = false;
@@ -107,11 +108,28 @@ export function floodFill(
     destination[offset + 1] = replacement[1];
     destination[offset + 2] = replacement[2];
     destination[offset + 3] = alpha;
+    if (filled) filled[pixel] = 1;
     const column = pixel % width;
     if (column > 0) enqueue(pixel - 1);
     if (column + 1 < width) enqueue(pixel + 1);
     if (pixel >= width) enqueue(pixel - width);
     if (pixel + width < width * height) enqueue(pixel + width);
+  }
+  if (output && filled && target === 0) {
+    // Let a new fill overlap one raster pixel of the surrounding contour to hide antialias seams.
+    for (let pixel = 0; pixel < filled.length; pixel++) {
+      if (!filled[pixel]) continue;
+      const column = pixel % width;
+      for (const neighbor of [column > 0 ? pixel - 1 : -1, column + 1 < width ? pixel + 1 : -1,
+        pixel >= width ? pixel - width : -1, pixel + width < width * height ? pixel + width : -1]) {
+        if (neighbor < 0 || filled[neighbor] || !mask[neighbor * 4 + 3] || classify(neighbor) === target) continue;
+        const offset = neighbor * 4;
+        output[offset] = replacement[0];
+        output[offset + 1] = replacement[1];
+        output[offset + 2] = replacement[2];
+        output[offset + 3] = mask[offset + 3];
+      }
+    }
   }
   return changed;
 }

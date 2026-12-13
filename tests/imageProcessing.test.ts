@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cropPixelImage, findSmallImageComponents, imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, removeSmallImageComponents, smoothImageContours, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
+import { blendSmallImageComponents, cropPixelImage, findSmallImageComponents, gaussianBlurImage, imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, removeSmallImageComponents, smoothImageContours, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
 
 const image = (width: number, pixels: number[][]) => ({
   width, height: pixels.length / width, data: new Uint8ClampedArray(pixels.flat()),
@@ -45,6 +45,33 @@ test("small image component review detects thin disconnected features and remove
   assert.equal(removed.data[(1 * 8 + 6) * 4 + 3], 0);
   assert.equal(removed.data[(4 * 8 + 6) * 4 + 3], 255);
   assert.deepEqual(input.data, before);
+});
+
+test("small image components can blend into dominant neighboring colors instead of becoming transparent", () => {
+  const blue = [0, 0, 255, 255], red = [255, 0, 0, 255];
+  const pixels = Array.from({ length: 9 }, () => blue);
+  pixels[4] = red;
+  const input = image(3, pixels);
+  const before = input.data.slice();
+  const blended = blendSmallImageComponents(input, 2);
+  assert.equal(blended.replaced, 1);
+  assert.deepEqual(blended.colors, ["#0000ff"]);
+  assert.deepEqual(rgb(blended.data), Array.from({ length: 9 }, () => blue));
+  assert.deepEqual(input.data, before);
+});
+
+test("Gaussian blur reduces isolated pixel noise and maps back to the source palette", () => {
+  const input = image(3, [
+    black, black, black,
+    black, white, black,
+    black, black, black,
+  ]);
+  const before = input.data.slice();
+  const blurred = gaussianBlurImage(input, 1);
+  assert.deepEqual(blurred.colors, ["#000000"]);
+  assert.deepEqual(rgb(blurred.data), Array.from({ length: 9 }, () => black));
+  assert.deepEqual(input.data, before);
+  assert.deepEqual(gaussianBlurImage(input, 0).data, input.data);
 });
 
 test("contour smoothing removes isolated pixel noise without inventing colors or mutating input", () => {
