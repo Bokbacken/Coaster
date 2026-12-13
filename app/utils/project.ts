@@ -52,6 +52,7 @@ const boolean = new Set([
   "flipX", "flipY", "visible", "strokeUniform", "counterClockwise", "underline",
   "overline", "linethrough", "splitByGrapheme", "imageSmoothing", "subTargetCheck",
   "interactive", "selectable", "evented", "throughColor", "importedImage",
+  "positionLocked",
 ]);
 const enums: Record<string, readonly string[]> = {
   originX: ["left", "center", "right"], originY: ["top", "center", "bottom"],
@@ -70,7 +71,7 @@ const objectKeys = new Set([
   "type", "version", ...numeric, ...boolean, ...Object.keys(enums),
   "fill", "stroke", "backgroundColor", "textBackgroundColor", "strokeDashArray",
   "shadow", "fontWeight", "text", "styles", "path", "objects", "src", "crossOrigin",
-  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText", "editableDrawingShape",
+  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText", "editableDrawingShape", "positionLocked",
 ]);
 
 function validatePng(value: unknown) {

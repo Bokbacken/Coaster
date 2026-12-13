@@ -58,7 +58,7 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; positionLocked?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
@@ -100,6 +100,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     distributeSelection: (axis) => controllerRef.current?.distributeSelection(axis),
     groupSelection: () => controllerRef.current?.groupSelection(),
     ungroupSelection: () => controllerRef.current?.ungroupSelection(),
+    togglePositionLock: () => controllerRef.current?.togglePositionLock(),
     getProjectCanvas: () => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
       return controllerRef.current.getProjectCanvas();
@@ -281,7 +282,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -494,9 +495,17 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.defaultCursor = tool === "select" ? "default" : "crosshair";
         c.hoverCursor = tool === "select" ? "move" : "crosshair";
         objects().forEach((object) => {
+          const isLocked = positionLocked(object);
           object.set({
             selectable: interactive && tool === "select",
             evented: interactive && tool === "select",
+            lockMovementX: isLocked,
+            lockMovementY: isLocked,
+            lockScalingX: isLocked,
+            lockScalingY: isLocked,
+            lockRotation: isLocked,
+            lockSkewingX: isLocked,
+            lockSkewingY: isLocked,
           });
         });
         if (selectedText?.editableText && interactive && tool === "select") {
@@ -635,7 +644,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -795,10 +804,22 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.remove(...active);
         commit("Delete selection");
       };
+      const positionLocked = (object: FabricObject) => (object as ColoredObject).positionLocked === true;
+      const togglePositionLock = () => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
+        if (!selected.length) return;
+        const next = !selected.every(positionLocked);
+        selected.forEach((object) => { (object as ColoredObject).positionLocked = next; });
+        configure();
+        c.requestRenderAll();
+        commit(next ? "Lock selection" : "Unlock selection");
+        selectionChanged();
+      };
       const moveSelection = (direction: -1 | 1) => {
         if (locked || drawing || propsRef.current.disabled) return;
         const active = c.getActiveObjects();
-        if (active.length !== 1 || active[0].excludeFromExport) return;
+        if (active.length !== 1 || active[0].excludeFromExport || positionLocked(active[0])) return;
         const stack = c.getObjects().filter((object) => !object.excludeFromExport || object === throughOverlay);
         const index = stack.indexOf(active[0]);
         const neighbor = stack[index + direction];
@@ -818,7 +839,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (![rotation, skewX, skewY].every(Number.isFinite) ||
             Math.abs(rotation) > 180 || Math.abs(skewX) > 15 || Math.abs(skewY) > 15) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
-        if (!selected.length) return;
+        if (!selected.length || selected.some(positionLocked)) return;
         if (selected.some((object) => Math.abs(object.skewX + skewX) > 60 || Math.abs(object.skewY + skewY) > 60)) {
           setError("Skew is limited to 60° in either direction.");
           return;
@@ -838,7 +859,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const alignSelection: CanvasHandle["alignSelection"] = (alignment, target) => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
-        if (selected.length < (target === "plate" ? 1 : 2)) return;
+        if (selected.length < (target === "plate" ? 1 : 2) || selected.some(positionLocked)) return;
         c.discardActiveObject();
         const bounds = selected.map((object) => object.getBoundingRect());
         const plate = shapePoints(propsRef.current.params);
@@ -883,7 +904,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const distributeSelection: CanvasHandle["distributeSelection"] = (axis) => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
-        if (selected.length < 3) return;
+        if (selected.length < 3 || selected.some(positionLocked)) return;
         const horizontal = axis === "horizontal";
         const ordered = selected.map((object) => ({
           object,
@@ -915,7 +936,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const groupSelection = () => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
-        if (selected.length < 2 || selected.some(hasThroughColor)) return;
+        if (selected.length < 2 || selected.some((object) => hasThroughColor(object) || positionLocked(object))) return;
         const stack = c.getObjects();
         const indices = selected.map((object) => stack.indexOf(object));
         const highestIndex = Math.max(...indices);
@@ -933,7 +954,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
         const group = selected[0];
-        if (selected.length !== 1 || !(group instanceof fabric.Group) ||
+        if (selected.length !== 1 || !(group instanceof fabric.Group) || positionLocked(group) ||
             (group as ColoredObject).editableText || hasThroughColor(group)) return;
         const index = c.getObjects().indexOf(group);
         c.discardActiveObject();
@@ -1353,9 +1374,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const active = c.getActiveObject() as ColoredObject | undefined;
         propsRef.current.onSelectionChange?.({
           count: visibleSelected.length,
-          canGroup: visibleSelected.length > 1 && !visibleSelected.some(hasThroughColor),
+          canGroup: visibleSelected.length > 1 && !visibleSelected.some((object) => hasThroughColor(object) || positionLocked(object)),
           canUngroup: visibleSelected.length === 1 && active instanceof fabric.Group &&
-            !(active as ColoredObject).editableText && !hasThroughColor(active),
+            !(active as ColoredObject).editableText && !hasThroughColor(active) && !positionLocked(active),
+          positionLocked: visibleSelected.length > 0 && visibleSelected.every(positionLocked),
         });
         imageSelectionToken = ++nextImageSelectionToken;
         const image = selected.length === 1 ? selected[0] as ColoredObject : undefined;
@@ -1514,7 +1536,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       controllerRef.current = {
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
-        clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection,
+        clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection, togglePositionLock,
         alignSelection, distributeSelection, groupSelection, ungroupSelection, transformSelection, configure, finishSpline,
         getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };

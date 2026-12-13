@@ -98,6 +98,7 @@ export interface CanvasHandle {
   distributeSelection(axis: "horizontal" | "vertical"): void;
   groupSelection(): void;
   ungroupSelection(): void;
+  togglePositionLock(): void;
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
   addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
@@ -115,6 +116,7 @@ export interface SelectionCapabilities {
   count: number;
   canGroup: boolean;
   canUngroup: boolean;
+  positionLocked: boolean;
 }
 
 export interface ImageSelection {
