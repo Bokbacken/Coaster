@@ -54,6 +54,17 @@ test("through-color is an optional boolean on imported images only", () => {
   assert.throws(() => parse(project({ objects: [{ type: "Rect", throughColor: true }] })));
 });
 
+test("position locks round-trip on objects and reject non-boolean values", () => {
+  const locked = { type: "Rect", width: 10, height: 10, positionLocked: true,
+    lockMovementX: true, lockMovementY: true, lockScalingX: true, lockScalingY: true,
+    lockRotation: true, lockSkewingX: true, lockSkewingY: true };
+  assert.deepEqual(parse(project({ objects: [locked] })).canvas.objects[0], locked);
+  assert.deepEqual(parse(project({ objects: [{ type: "Rect", width: 10, height: 10 }] })).canvas.objects[0],
+    { type: "Rect", width: 10, height: 10 });
+  assert.throws(() => validateProjectCanvas({ objects: [{ ...locked, positionLocked: "yes" }] }));
+  assert.throws(() => validateProjectCanvas({ objects: [{ ...locked, lockMovementX: 1 }] }));
+});
+
 test("import marker round trips and is restricted to boolean image metadata", () => {
   const input = project({ objects: [{ type: "Image", src: png, importedImage: true, throughColor: false, coasterPalette: ["#123456"] }] });
   assert.deepEqual(parse(input), input);

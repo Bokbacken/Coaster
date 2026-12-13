@@ -5,7 +5,7 @@ import { nextPasteOffset, serializeSelection } from "../app/utils/objectClipboar
 
 test("copy preserves layer order and metadata, excluding editing helpers", () => {
   const first = new Rect({ left: 30, top: 40, width: 20, height: 20, fill: "red" });
-  Object.assign(first, { coasterPalette: ["#FF0000"], throughColor: true, importedImage: true });
+  Object.assign(first, { coasterPalette: ["#FF0000"], throughColor: true, importedImage: true, positionLocked: true });
   const helper = new Rect({ width: 5, height: 5, excludeFromExport: true });
   const second = new Rect({ left: 80, top: 100, width: 10, height: 20, fill: "blue" });
   Object.assign(second, { editableText: { textValue: "example" }, editableDrawingShape: { shape: "star" } });
@@ -14,6 +14,7 @@ test("copy preserves layer order and metadata, excluding editing helpers", () =>
   assert.deepEqual(JSON.parse(copied[0].json).coasterPalette, ["#FF0000"]);
   assert.equal(JSON.parse(copied[0].json).throughColor, true);
   assert.equal(JSON.parse(copied[0].json).importedImage, true);
+  assert.equal(JSON.parse(copied[0].json).positionLocked, true);
   assert.equal(JSON.parse(copied[1].json).editableText.textValue, "example");
   assert.equal(JSON.parse(copied[1].json).editableDrawingShape.shape, "star");
 });

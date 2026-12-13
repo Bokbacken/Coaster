@@ -52,7 +52,8 @@ const boolean = new Set([
   "flipX", "flipY", "visible", "strokeUniform", "counterClockwise", "underline",
   "overline", "linethrough", "splitByGrapheme", "imageSmoothing", "subTargetCheck",
   "interactive", "selectable", "evented", "throughColor", "importedImage",
-  "positionLocked",
+  "positionLocked", "lockMovementX", "lockMovementY", "lockScalingX", "lockScalingY",
+  "lockRotation", "lockSkewingX", "lockSkewingY",
 ]);
 const enums: Record<string, readonly string[]> = {
   originX: ["left", "center", "right"], originY: ["top", "center", "bottom"],

@@ -39,6 +39,7 @@ type Props = {
   onAmsCountChange: (count: number) => void;
   onNozzleSizeChange: (size: number) => void;
   selectionCount: number;
+  positionLocked: boolean;
   rotationStep: number;
   skewStep: number;
   alignmentTarget: "selection" | "plate";
@@ -47,7 +48,7 @@ type Props = {
   onAlignmentTargetChange: (target: "selection" | "plate") => void;
 };
 
-export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, onNozzleSizeChange, selectionCount, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
+export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, onNozzleSizeChange, selectionCount, positionLocked, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -96,6 +97,7 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
         <summary>Arrange</summary>
         <div className="menu-popover arrange-menu-popover">
           <div className="arrange-controls" role="group" aria-label="Arrange selected objects">
+            <button type="button" className="position-lock-button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.togglePositionLock()} aria-pressed={positionLocked} title={positionLocked ? "Unlock selected objects" : "Lock selected objects"}>{positionLocked ? "🔓 Unlock positions" : "🔒 Lock positions"}</button>
             <label>Rotate° <input aria-label="Rotation step in degrees" type="number" min="1" max="90" value={rotationStep} onChange={(event) => onRotationStepChange(Math.max(1, Math.min(90, Number(event.target.value) || 1)))} /></label>
             <div className="arrange-pair">
               <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: -rotationStep })} title="Rotate selection counterclockwise">↶ Rotate</button>

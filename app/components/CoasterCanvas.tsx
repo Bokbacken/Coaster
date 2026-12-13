@@ -441,7 +441,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const showTextControls = () => {
         removeTextControls();
-        if (!selectedText?.editableText?.textPathMode || propsRef.current.tool !== "select" || locked) return;
+        if (!selectedText?.editableText?.textPathMode || positionLocked(selectedText) || propsRef.current.tool !== "select" || locked) return;
         const scene = scenePoints(selectedText);
         guide = new fabric.Polyline(sampleTextSpline(scene).map(([x, y]) => ({ x, y })), {
           fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
@@ -508,7 +508,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             lockSkewingY: isLocked,
           });
         });
-        if (selectedText?.editableText && interactive && tool === "select") {
+        if (selectedText?.editableText && !positionLocked(selectedText) && interactive && tool === "select") {
           const settings = readSettings();
           if (hydrating) {
             if (sameTextSettings(settings, hydrating)) {
@@ -545,7 +545,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             }
           }
         }
-        if (selectedShape?.editableDrawingShape && interactive && tool === "select") {
+        if (selectedShape?.editableDrawingShape && !positionLocked(selectedShape) && interactive && tool === "select") {
           const current = readShapeProps();
           if (shapeHydrating) {
             if (sameShapeProps(current, shapeHydrating)) {
@@ -814,6 +814,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         configure();
         c.requestRenderAll();
         commit(next ? "Lock selection" : "Unlock selection");
+        showTextControls();
         selectionChanged();
       };
       const moveSelection = (direction: -1 | 1) => {
