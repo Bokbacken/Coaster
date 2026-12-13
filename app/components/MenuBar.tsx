@@ -9,6 +9,7 @@ import ParameterPanel from "./ParameterPanel";
 import Preview3D from "./Preview3D";
 import ExportButton from "./ExportButton";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, ImageSelection } from "../utils/types";
+import { physicalScale } from "../utils/geometry";
 
 type Props = {
   canvas: RefObject<CanvasHandle | null>;
@@ -18,6 +19,7 @@ type Props = {
   projectName: string;
   sharedProjectId: string | null;
   params: CoasterParams;
+  nozzleSize: number;
   colorLimit: number;
   amsCount: number;
   disabled: boolean;
@@ -44,7 +46,7 @@ type Props = {
   onAlignmentTargetChange: (target: "selection" | "plate") => void;
 };
 
-export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, selectionCount, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
+export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, selectionCount, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -80,7 +82,7 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
         <div className="menu-popover image-menu-popover">
           <p className="image-through-hint">For an image that runs through the coaster, choose “Image colors through entire coaster” below. Shape → Mirror only flips artwork horizontally.</p>
           <SelectedImageColors selection={imageSelection} palette={palette} disabled={disabled} onRecolor={onRecolorImage} />
-          <ImageImport disabled={disabled || !canvas.current} maxColors={colorLimit} palette={palette} onImport={onImport} />
+          <ImageImport disabled={disabled || !canvas.current} maxColors={colorLimit} palette={palette} nozzleSize={nozzleSize} coasterScaleMm={physicalScale(params)} onImport={onImport} />
         </div>
       </details>
       <details name="workspace-menu">

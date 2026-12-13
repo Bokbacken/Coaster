@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
+import { cropPixelImage, findSmallImageComponents, imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, removeSmallImageComponents, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
 
 const image = (width: number, pixels: number[][]) => ({
   width, height: pixels.length / width, data: new Uint8ClampedArray(pixels.flat()),
@@ -15,6 +15,36 @@ test("unavailable palette targets are retained and detected when the register ch
   assert.deepEqual(unavailableColorMappings(mapping, ["#ABCDEF"]), ["#ff0000"]);
   assert.deepEqual(unavailableColorMappings(mapping, ["#123456"]), []);
   assert.equal(mapping["#ff0000"], "#123456");
+});
+
+test("crop margins return an independent image with bounded dimensions", () => {
+  const input = image(3, [[1, 0, 0, 255], [2, 0, 0, 255], [3, 0, 0, 255],
+    [4, 0, 0, 255], [5, 0, 0, 255], [6, 0, 0, 255]]);
+  const before = input.data.slice();
+  const cropped = cropPixelImage(input, { left: 33, top: 0, right: 0, bottom: 50 });
+  assert.equal(cropped.width, 2);
+  assert.equal(cropped.height, 1);
+  assert.deepEqual(rgb(cropped.data), [[5, 0, 0, 255], [6, 0, 0, 255]]);
+  assert.deepEqual(input.data, before);
+  assert.equal(cropPixelImage(image(1, [black]), { left: 45, top: 45, right: 45, bottom: 45 }).width, 1);
+});
+
+test("small image component review detects thin disconnected features and removes only flagged pixels", () => {
+  const clearPixel = [0, 0, 0, 0], blue = [0, 0, 255, 255], red = [255, 0, 0, 255], green = [0, 255, 0, 255];
+  const pixels = Array.from({ length: 5 * 8 }, () => clearPixel);
+  const set = (x: number, y: number, color: number[]) => { pixels[y * 8 + x] = color; };
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) set(x, y, blue);
+  for (let y = 0; y < 3; y++) set(6, y, red);
+  set(5, 3, green); set(6, 3, green); set(5, 4, green); set(6, 4, green);
+  const input = image(8, pixels);
+  const before = input.data.slice();
+  assert.deepEqual(findSmallImageComponents(input, 2), [{ width: 1, height: 3, pixels: 3, color: "#ff0000" }]);
+  const removed = removeSmallImageComponents(input, 2);
+  assert.equal(removed.removed, 1);
+  assert.deepEqual(removed.colors, ["#0000ff", "#00ff00"]);
+  assert.equal(removed.data[(1 * 8 + 6) * 4 + 3], 0);
+  assert.equal(removed.data[(4 * 8 + 6) * 4 + 3], 255);
+  assert.deepEqual(input.data, before);
 });
 
 test("only identifiable imports are recolorable and palettes use actual visible pixels", () => {

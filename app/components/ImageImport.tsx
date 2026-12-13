@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { processImage, remapImageColors, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
+import { cropPixelImage, findSmallImageComponents, imagePixelPalette, processImage, remapImageColors, removeSmallImageComponents, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
 import { pasteRasterImage, readRasterImage } from "../utils/imageImport";
 import styles from "./imageImport.module.css";
 
@@ -10,11 +10,13 @@ type Props = {
   onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
   maxColors: number;
   palette: readonly { name: string; hex: string; loaded?: boolean }[];
+  nozzleSize: number;
+  coasterScaleMm: number;
 };
 
 const noMappings: Record<string, string> = {};
 
-export default function ImageImport({ disabled = false, onImport, maxColors, palette }: Props) {
+export default function ImageImport({ disabled = false, onImport, maxColors, palette, nozzleSize, coasterScaleMm }: Props) {
   const id = useId();
   const rootRef = useRef<HTMLElement>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -30,6 +32,8 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   const [colorTolerance, setColorTolerance] = useState(0);
   const [alphaThreshold, setAlphaThreshold] = useState(128);
   const [throughColor, setThroughColor] = useState(false);
+  const [cropMargins, setCropMargins] = useState({ left: 0, top: 0, right: 0, bottom: 0 });
+  const [removeSmall, setRemoveSmall] = useState(false);
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
@@ -49,6 +53,17 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   const mapping = mappingState?.source === result ? mappingState.mapping : noMappings;
   const selected = mappingState?.source === result ? mappingState.selected : null;
   const mappedResult = useMemo(() => result ? remapImageColors(result, mapping) : null, [result, mapping]);
+  const croppedResult = useMemo(() => {
+    if (!mappedResult) return null;
+    const cropped = cropPixelImage(mappedResult, cropMargins);
+    return { ...cropped, colors: imagePixelPalette(cropped) };
+  }, [mappedResult, cropMargins]);
+  const minFeaturePixels = croppedResult
+    ? 2 * nozzleSize * 600 * Math.max(croppedResult.width, croppedResult.height) / (500 * coasterScaleMm)
+    : 1;
+  const smallComponents = useMemo(() => croppedResult ? findSmallImageComponents(croppedResult, minFeaturePixels) : [], [croppedResult, minFeaturePixels]);
+  const cleanedResult = useMemo(() => croppedResult && removeSmall ? removeSmallImageComponents(croppedResult, minFeaturePixels) : croppedResult, [croppedResult, minFeaturePixels, removeSmall]);
+  const previewResult = cleanedResult;
   const paletteChoices = useMemo(() => {
     const seen = new Set<string>();
     return palette.filter(({ hex }) => {
@@ -63,16 +78,18 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   useEffect(() => () => { request.current++; }, []);
   useEffect(() => {
     const canvas = previewRef.current;
-    if (!canvas || !mappedResult) return;
-    canvas.width = mappedResult.width;
-    canvas.height = mappedResult.height;
-    canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(mappedResult.data), mappedResult.width, mappedResult.height), 0, 0);
-  }, [mappedResult]);
+    if (!canvas || !previewResult) return;
+    canvas.width = previewResult.width;
+    canvas.height = previewResult.height;
+    canvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(previewResult.data), previewResult.width, previewResult.height), 0, 0);
+  }, [previewResult]);
 
   const selectFile = useCallback(async (file: File | undefined) => {
     const current = ++request.current;
     setError("");
     setSource(null);
+    setCropMargins({ left: 0, top: 0, right: 0, bottom: 0 });
+    setRemoveSmall(false);
     if (!file) { setLoading(false); return; }
     setLoading(true);
     try {
@@ -98,18 +115,18 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   }, [disabled, placing, selectFile]);
 
   async function place() {
-    if (!mappedResult || !mappedResult.colors.length || unavailable.length || disabled || placing) return;
+    if (!previewResult || !previewResult.colors.length || unavailable.length || disabled || placing) return;
     const current = request.current;
     setError("");
     setPlacing(true);
     try {
       const canvas = document.createElement("canvas");
-      canvas.width = mappedResult.width;
-      canvas.height = mappedResult.height;
+      canvas.width = previewResult.width;
+      canvas.height = previewResult.height;
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Could not prepare the image.");
-      context.putImageData(new ImageData(new Uint8ClampedArray(mappedResult.data), mappedResult.width, mappedResult.height), 0, 0);
-      await onImport(canvas, mappedResult.colors, throughColor);
+      context.putImageData(new ImageData(new Uint8ClampedArray(previewResult.data), previewResult.width, previewResult.height), 0, 0);
+      await onImport(canvas, previewResult.colors, throughColor);
     } catch (cause) {
       if (current === request.current) setError(cause instanceof Error ? cause.message : "Could not place the image.");
     } finally {
@@ -157,8 +174,30 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
         <label className={styles.check}><input type="checkbox" checked={throughColor} onChange={(event) => setThroughColor(event.target.checked)} /> Image colors through entire coaster</label>
         <p>Image colors run through the full thickness, aligning the front and back. Viewed from underneath, the image appears reversed. Text, stamps and other artwork remain surface-only.</p>
         {limit < 1 && <p>At least one color is required to import.</p>}
-        {result && mappedResult && <>
+        {result && mappedResult && croppedResult && previewResult && <>
+          <fieldset className={styles.crop} aria-label="Crop image">
+            <legend>Crop image</legend>
+            {(["left", "top", "right", "bottom"] as const).map((edge) => <label key={edge}>
+              {edge[0].toUpperCase() + edge.slice(1)} crop: {cropMargins[edge]}%
+              <input aria-label={`${edge} crop`} type="range" min="0" max="45" value={cropMargins[edge]} onChange={(event) => {
+                setCropMargins({ ...cropMargins, [edge]: Number(event.target.value) });
+                setRemoveSmall(false);
+              }} />
+            </label>)}
+            <button type="button" disabled={!Object.values(cropMargins).some(Boolean)} onClick={() => {
+              setCropMargins({ left: 0, top: 0, right: 0, bottom: 0 });
+              setRemoveSmall(false);
+            }}>Reset crop</button>
+          </fieldset>
           <canvas ref={previewRef} className={styles.preview} aria-label="Processed image preview" />
+          <p>Image dimensions: {croppedResult.width} × {croppedResult.height} px. Details smaller than 2 × {nozzleSize.toFixed(1)} mm nozzle width are flagged ({smallComponents.length}).</p>
+          {smallComponents.length > 0 && <div>
+            <ul aria-label="Small image details">
+              {smallComponents.slice(0, 12).map((component, index) => <li key={`${component.color}-${index}`}>{component.color}: {component.width} × {component.height} px, {component.pixels} px area</li>)}
+            </ul>
+            {smallComponents.length > 12 && <p>{smallComponents.length - 12} more flagged details.</p>}
+            <button type="button" onClick={() => setRemoveSmall(!removeSmall)}>{removeSmall ? "Restore flagged details" : `Remove all ${smallComponents.length} flagged details`}</button>
+          </div>}
           <p>Click a detected color, then choose a filament. Multiple colors can share one filament. Changing image processing resets these mappings.</p>
           <div className={styles.palette} role="group" aria-label="Detected image colors">
             {result.colors.map((color) => <button type="button" className={styles.detected} key={color} aria-label={`Detected color ${color}, mapped to ${mapping[color] ?? color}${unavailable.includes(color) ? ", filament unavailable" : ""}`} aria-pressed={selected === color} onClick={() => setMappingState({ source: result, mapping, selected: color })}><span className={styles.swatch} style={{ backgroundColor: color }} aria-hidden="true" />{color} → {mapping[color] ?? color}{unavailable.includes(color) ? " (unavailable)" : ""}</button>)}
@@ -177,10 +216,10 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
               setMappingState({ source: result, selected, mapping: next });
             }}>Use detected color</button>
           </>}
-          <p aria-live="polite">Result: {mappedResult.colors.length} distinct {mappedResult.colors.length === 1 ? "color" : "colors"}. {maxColors} available filament {maxColors === 1 ? "color" : "colors"} for the whole design, including the base.</p>
+          <p aria-live="polite">Result: {previewResult.colors.length} distinct {previewResult.colors.length === 1 ? "color" : "colors"}. {maxColors} available filament {maxColors === 1 ? "color" : "colors"} for the whole design, including the base.</p>
           {unavailable.length > 0 && <p className={styles.error} role="alert">A mapped filament is no longer in the palette. Choose another filament or use the detected color before placing. Your mappings are retained.</p>}
-          {!mappedResult.colors.length && <p>No visible pixels remain. Adjust the background option or choose another image.</p>}
-          <button type="button" disabled={loading || !mappedResult.colors.length || unavailable.length > 0} onClick={() => void place()}>Place image</button>
+          {!previewResult.colors.length && <p>No visible pixels remain. Adjust the background option or choose another image.</p>}
+          <button type="button" disabled={loading || !previewResult.colors.length || unavailable.length > 0} onClick={() => void place()}>Place image</button>
         </>}
       </fieldset>
       {loading && <p role="status">Reading image…</p>}

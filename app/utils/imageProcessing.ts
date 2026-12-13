@@ -9,6 +9,81 @@ export type ImageProcessingOptions = {
 };
 
 export type PixelImage = { width: number; height: number; data: Uint8ClampedArray };
+export type SmallImageComponent = { width: number; height: number; pixels: number; color: string };
+
+function validatePixelImage(image: PixelImage) {
+  if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width < 1 || image.height < 1 ||
+      image.width > 600 || image.height > 600 || image.data.length !== image.width * image.height * 4) {
+    throw new Error("Invalid image.");
+  }
+}
+
+/** Return a pixel copy cropped by percentage margins; the source remains unchanged. */
+export function cropPixelImage(image: PixelImage, margins: { left: number; top: number; right: number; bottom: number }): PixelImage {
+  validatePixelImage(image);
+  const left = Math.round(image.width * clamp(margins.left, 0, 45) / 100);
+  const top = Math.round(image.height * clamp(margins.top, 0, 45) / 100);
+  const right = Math.round(image.width * clamp(margins.right, 0, 45) / 100);
+  const bottom = Math.round(image.height * clamp(margins.bottom, 0, 45) / 100);
+  const width = Math.max(1, image.width - left - right);
+  const height = Math.max(1, image.height - top - bottom);
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const sourceStart = ((y + top) * image.width + left) * 4;
+    data.set(image.data.subarray(sourceStart, sourceStart + width * 4), y * width * 4);
+  }
+  return { width, height, data };
+}
+
+function analyzeSmallComponents(image: PixelImage, minDimension: number, remove: boolean) {
+  validatePixelImage(image);
+  const { width, height } = image;
+  const threshold = Math.max(1, Number.isFinite(minDimension) ? minDimension : 1);
+  const visited = new Uint8Array(width * height);
+  const queue = new Int32Array(width * height);
+  const data = remove ? new Uint8ClampedArray(image.data) : undefined;
+  const components: SmallImageComponent[] = [];
+  for (let start = 0; start < width * height; start++) {
+    const startPixel = start * 4;
+    if (visited[start] || image.data[startPixel + 3] === 0) continue;
+    const r = image.data[startPixel], g = image.data[startPixel + 1], b = image.data[startPixel + 2];
+    let head = 0, tail = 0, minX = width, minY = height, maxX = -1, maxY = -1;
+    queue[tail++] = start;
+    visited[start] = 1;
+    while (head < tail) {
+      const index = queue[head++];
+      const x = index % width, y = Math.floor(index / width);
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      for (const neighbor of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
+        y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
+        if (neighbor < 0 || visited[neighbor]) continue;
+        const p = neighbor * 4;
+        if (image.data[p + 3] === 0 || image.data[p] !== r || image.data[p + 1] !== g || image.data[p + 2] !== b) continue;
+        visited[neighbor] = 1;
+        queue[tail++] = neighbor;
+      }
+    }
+    const componentWidth = maxX - minX + 1, componentHeight = maxY - minY + 1;
+    if (componentWidth < threshold || componentHeight < threshold) {
+      components.push({ width: componentWidth, height: componentHeight, pixels: tail, color: hex(r, g, b) });
+      if (data) for (let i = 0; i < tail; i++) data[queue[i] * 4 + 3] = 0;
+    }
+  }
+  return { components, data };
+}
+
+/** Find same-color connected components with at least one dimension below the printability threshold. */
+export function findSmallImageComponents(image: PixelImage, minDimension: number): SmallImageComponent[] {
+  return analyzeSmallComponents(image, minDimension, false).components;
+}
+
+/** Transparently removes the flagged components and returns a new image. */
+export function removeSmallImageComponents(image: PixelImage, minDimension: number): PixelImage & { colors: string[]; removed: number } {
+  const { components, data } = analyzeSmallComponents(image, minDimension, true);
+  const result = { width: image.width, height: image.height, data: data! };
+  return { ...result, colors: imagePixelPalette(result), removed: components.length };
+}
 
 /** Older imports have a throughColor flag; fill and erase rasters do not. */
 export function isImportedImageMetadata(value: { importedImage?: unknown; throughColor?: unknown }): boolean {

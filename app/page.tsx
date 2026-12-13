@@ -180,6 +180,7 @@ export default function Home() {
         projectName={projectName}
         sharedProjectId={sharedProjectId}
         params={params}
+        nozzleSize={nozzleSize}
         colorLimit={colorLimit}
         amsCount={amsCount}
         disabled={busy || canvasBusy || !snapshot || !snapshots[1]}
