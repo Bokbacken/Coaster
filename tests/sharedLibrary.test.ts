@@ -90,7 +90,7 @@ test("updates a shared project in place without creating duplicate filenames", a
     assert.equal(updated?.id, saved.id);
     assert.equal(updated?.name, saved.name);
     assert.equal((await listLibraryFiles(directory)).length, 1);
-    assert.deepEqual((await readLibraryFile(directory, saved.id))?.bytes, changedProject);
+    assert.deepEqual(Buffer.from((await readLibraryFile(directory, saved.id))?.bytes ?? []), Buffer.from(changedProject));
     assert.equal(await updateLibraryFile(directory, randomUUID(), "project", changedProject), null);
   } finally {
     await rm(directory, { recursive: true, force: true });
