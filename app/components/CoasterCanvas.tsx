@@ -336,7 +336,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const index = c.getObjects().indexOf(old);
         const center = old.getCenterPoint();
         const replacement = new fabric.Path(`M ${vertices.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`, {
-          fill: color, strokeWidth: 0, originX: old.originX, originY: old.originY,
+          fill: data.filled === false ? null : color,
+          stroke: data.filled === false ? color : null,
+          strokeWidth: data.filled === false ? width() : 0,
+          originX: old.originX, originY: old.originY,
           scaleX: old.scaleX, scaleY: old.scaleY, angle: old.angle,
           skewX: old.skewX, skewY: old.skewY, flipX: old.flipX, flipY: old.flipY,
           opacity: old.opacity, visible: old.visible,
@@ -1220,9 +1223,12 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         } else {
           drawing = true;
           draft = tool === "polygon"
-            ? new fabric.Path("M 0 0", { fill: gestureColor, strokeWidth: 0 })
+            ? new fabric.Path("M 0 0", { fill: propsRef.current.drawingShape.filled ? gestureColor : null,
+              stroke: propsRef.current.drawingShape.filled ? null : gestureColor, strokeWidth: propsRef.current.drawingShape.filled ? 0 : gestureSize })
             : new fabric.Circle({ left: point.x, top: point.y, originX: "left", originY: "top",
-              radius: 0, fill: gestureColor, strokeWidth: 0 });
+              radius: 0, fill: propsRef.current.drawingShape.filled ? gestureColor : null,
+              stroke: propsRef.current.drawingShape.filled ? null : gestureColor,
+              strokeWidth: propsRef.current.drawingShape.filled ? 0 : gestureSize });
           draft.set({ selectable: false, evented: false, excludeFromExport: true });
           c.add(draft);
         }
@@ -1257,7 +1263,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
               ? drawingShapePoints(data, [start.x, start.y], [point.x, point.y], data.mmPerPixel) : [];
             c.remove(draft);
             draft = vertices.length ? new fabric.Path(`M ${vertices.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`, {
-              fill: gestureColor, strokeWidth: 0, selectable: false, evented: false, excludeFromExport: true,
+              fill: data.filled ? gestureColor : null, stroke: data.filled ? null : gestureColor,
+              strokeWidth: data.filled ? 0 : gestureSize,
+              selectable: false, evented: false, excludeFromExport: true,
             }) : new fabric.Path("M 0 0", { fill: gestureColor, selectable: false, evented: false, excludeFromExport: true });
             if (vertices.length && isEditableDrawingShape(data)) (draft as ColoredObject).editableDrawingShape = data;
             c.add(draft);
@@ -1329,10 +1337,12 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           return;
         }
         draggingHandle = false;
-        if (selected.length === 1 && active?.editableDrawingShape && typeof active.fill === "string") {
+        if (selected.length === 1 && active?.editableDrawingShape &&
+            (typeof active.fill === "string" || typeof active.stroke === "string")) {
           if (selectedShape !== active) {
             selectedShape = active;
-            shapeHydrating = { settings: drawingShapeSettings(active.editableDrawingShape), color: active.fill };
+            const settings = drawingShapeSettings(active.editableDrawingShape);
+            shapeHydrating = { settings, color: settings.filled ? String(active.fill) : String(active.stroke) };
             lastShapeProps = null;
             propsRef.current.onDrawingShapeSelectionChange?.(shapeHydrating);
             if (!propsRef.current.onDrawingShapeSelectionChange || sameShapeProps(readShapeProps(), shapeHydrating)) {

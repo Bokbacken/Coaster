@@ -21,17 +21,21 @@ type Props = {
   disabled: boolean;
   onPaletteChange: (palette: { name: string; hex: string; loaded?: boolean }[]) => void;
   onAmsCountChange?: (count: number) => void;
+  onNozzleSizeChange?: (size: number) => void;
 };
 type Draft = Omit<FilamentInventoryItem, "id">;
 const emptyDraft: Draft = { material: "PLA", name: "", hex: "#E8E8E8", productCode: "", quantity: 1, amsSlot: "" };
+const NOZZLE_STORAGE_KEY = "coaster-nozzle-size-v1";
+const NOZZLE_SIZES = [0.2, 0.4, 0.6, 0.8] as const;
 
 function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `filament-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export default function FilamentManager({ disabled, onPaletteChange, onAmsCountChange }: Props) {
+export default function FilamentManager({ disabled, onPaletteChange, onAmsCountChange, onNozzleSizeChange }: Props) {
   const [items, setItems] = useState<FilamentInventoryItem[]>([]);
   const [amsCount, setAmsCount] = useState(DEFAULT_AMS_COUNT);
+  const [nozzleSize, setNozzleSize] = useState<number>(0.4);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -44,6 +48,8 @@ export default function FilamentManager({ disabled, onPaletteChange, onAmsCountC
     const timer = window.setTimeout(() => {
       try {
         const saved = window.localStorage.getItem(FILAMENT_INVENTORY_KEY);
+        const savedNozzle = Number(window.localStorage.getItem(NOZZLE_STORAGE_KEY));
+        if (NOZZLE_SIZES.includes(savedNozzle as typeof NOZZLE_SIZES[number])) setNozzleSize(savedNozzle);
         if (saved) {
           const register = parseFilamentRegister(saved);
           setItems(register.items);
@@ -65,6 +71,21 @@ export default function FilamentManager({ disabled, onPaletteChange, onAmsCountC
   useEffect(() => {
     if (ready) onAmsCountChange?.(amsCount);
   }, [amsCount, onAmsCountChange, ready]);
+
+  useEffect(() => {
+    if (ready) onNozzleSizeChange?.(nozzleSize);
+  }, [nozzleSize, onNozzleSizeChange, ready]);
+
+  function changeNozzleSize(size: number) {
+    if (!NOZZLE_SIZES.includes(size as typeof NOZZLE_SIZES[number])) return;
+    try {
+      window.localStorage.setItem(NOZZLE_STORAGE_KEY, String(size));
+      setNozzleSize(size);
+      setError("");
+    } catch {
+      setError("Could not save nozzle size on this device.");
+    }
+  }
 
   function commit(next: FilamentInventoryItem[], success: string, nextAmsCount = amsCount): boolean {
     try {
@@ -258,6 +279,9 @@ export default function FilamentManager({ disabled, onPaletteChange, onAmsCountC
     <section className="filament-manager" aria-labelledby="filament-manager-title">
       <h3 id="filament-manager-title">Filament register</h3>
       <p>Stored in this browser on this device. Use the shared register to sync it with other devices on the Pi-hosted app. Mark loaded AMS slots to put those colors first in both palettes. This does not assign filaments to a print; map them separately in Bambu Studio.</p>
+      <label className="number-control">Printer nozzle size<select aria-label="Printer nozzle size" value={nozzleSize} disabled={disabled || !ready} onChange={(event) => changeNozzleSize(Number(event.target.value))}>
+        {NOZZLE_SIZES.map((size) => <option key={size} value={size}>{size.toFixed(1)} mm</option>)}
+      </select></label>
       <p className="filament-slot-note">Enable up to four AMS units in order. Disabling a unit preserves its slot assignments but excludes them from loaded colors. With no AMS, one external filament is available.</p>
       <fieldset disabled={disabled || !ready}>
         <legend>Enabled AMS units</legend>

@@ -1,7 +1,8 @@
 import { drawingShapePoints } from "./geometry.ts";
 import type { DrawingShapeSettings } from "./types.ts";
 
-export type EditableDrawingShape = DrawingShapeSettings & {
+export type EditableDrawingShape = Omit<DrawingShapeSettings, "filled"> & {
+  filled?: boolean;
   width: number;
   height: number;
   mmPerPixel: number;
@@ -9,14 +10,17 @@ export type EditableDrawingShape = DrawingShapeSettings & {
 
 const fields = ["shape", "polygonSides", "polygonEqualSides", "compensateRounding",
   "starPoints", "starDepth", "innerCornerRadius", "outerCornerRadius", "width", "height", "mmPerPixel"];
+const fieldsWithFill = [...fields, "filled"];
 
 export function isEditableDrawingShape(value: unknown): value is EditableDrawingShape {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) return false;
   const data = value as Record<string, unknown>;
-  if (Object.keys(data).length !== fields.length || Object.keys(data).some((key) => !fields.includes(key)) ||
+  if (![fields.length, fieldsWithFill.length].includes(Object.keys(data).length) ||
+      Object.keys(data).some((key) => !fieldsWithFill.includes(key)) ||
       !["polygon", "star"].includes(data.shape as string) ||
-      typeof data.polygonEqualSides !== "boolean" || typeof data.compensateRounding !== "boolean") return false;
+      typeof data.polygonEqualSides !== "boolean" || typeof data.compensateRounding !== "boolean" ||
+      (data.filled !== undefined && typeof data.filled !== "boolean")) return false;
   for (const key of ["polygonSides", "starPoints"]) {
     if (typeof data[key] !== "number" || !Number.isInteger(data[key]) || data[key] < 3 || data[key] > 12) return false;
   }
@@ -33,5 +37,5 @@ export function isEditableDrawingShape(value: unknown): value is EditableDrawing
 export function drawingShapeSettings(data: EditableDrawingShape): DrawingShapeSettings {
   const { width: _width, height: _height, mmPerPixel: _mmPerPixel, ...settings } = data;
   void _width; void _height; void _mmPerPixel;
-  return settings;
+  return { ...settings, filled: data.filled ?? true };
 }

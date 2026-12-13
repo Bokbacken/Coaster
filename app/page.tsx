@@ -25,8 +25,10 @@ export default function Home() {
   const [params, setParams] = useState(defaults);
   const [tool, setTool] = useState<Tool>("pencil");
   const [color, setColor] = useState("#DC2626");
-  const [brushSize, setBrushSize] = useState(12);
-  const [drawingShape, setDrawingShape] = useState<DrawingShapeSettings>({ shape: "polygon", polygonSides: 6, polygonEqualSides: true, compensateRounding: false, starPoints: 5, starDepth: 0, innerCornerRadius: 0, outerCornerRadius: 0 });
+  const [brushSize, setBrushSize] = useState(2);
+  const [nozzleSize, setNozzleSize] = useState(0.4);
+  const brushWidthMm = brushSize * nozzleSize;
+  const [drawingShape, setDrawingShape] = useState<DrawingShapeSettings>({ shape: "polygon", polygonSides: 6, polygonEqualSides: true, compensateRounding: false, starPoints: 5, starDepth: 0, innerCornerRadius: 0, outerCornerRadius: 0, filled: true });
   const [drawingShapeSelected, setDrawingShapeSelected] = useState(false);
   const [stamp, setStamp] = useState<Stamp>("heart");
   const [stampSize, setStampSize] = useState(100);
@@ -194,6 +196,7 @@ export default function Home() {
         onParamsChange={(next) => { dirtySession.current = true; setParams(next); if (!next.doubleSided) setSide(0); }}
         onBusyChange={setBusy}
         onAmsCountChange={setAmsCount}
+        onNozzleSizeChange={setNozzleSize}
         selectionCount={selections[side].count}
         rotationStep={rotationStep}
         skewStep={skewStep}
@@ -269,8 +272,8 @@ export default function Home() {
           <fieldset disabled={busy || canvasBusy}>
             <ColorPicker color={color} palette={filamentPalette} onChange={setColor} />
             <div className="control-section">
-              <label className="range-label" htmlFor="brush-size">Brush width <output>{brushSize} px</output></label>
-              <input id="brush-size" type="range" min="2" max="60" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
+              <label className="range-label" htmlFor="brush-size">Brush width <output>{brushWidthMm.toFixed(1)} mm ({brushSize} nozzle{brushSize === 1 ? "" : "s"})</output></label>
+              <input id="brush-size" type="range" min="1" max="8" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
             </div>
             <div className="control-section">
               <h3>{drawingShapeSelected ? "Editing selected polygon / star" : "Polygon / star drawing"}</h3>
@@ -280,6 +283,7 @@ export default function Home() {
               {drawingShape.shape === "star" && <label className="number-control">Point depth<span><input aria-label="Drawing point depth" type="number" step="0.1" value={Number.isFinite(drawingShape.starDepth) ? drawingShape.starDepth : ""} onChange={(event) => setDrawingShape({ ...drawingShape, starDepth: event.target.valueAsNumber })} /><span>mm</span></span></label>}
               <label className="number-control">{drawingShape.shape === "polygon" ? "Corner radius" : "Outer radius"}<span><input aria-label="Drawing outer radius" type="number" min="0" step="0.1" value={Number.isFinite(drawingShape.outerCornerRadius) ? drawingShape.outerCornerRadius : ""} onChange={(event) => setDrawingShape({ ...drawingShape, outerCornerRadius: event.target.valueAsNumber })} /><span>mm</span></span></label>
               {drawingShape.shape === "star" && <label className="number-control">Inner radius<span><input aria-label="Drawing inner radius" type="number" min="0" step="0.1" value={Number.isFinite(drawingShape.innerCornerRadius) ? drawingShape.innerCornerRadius : ""} onChange={(event) => setDrawingShape({ ...drawingShape, innerCornerRadius: event.target.valueAsNumber })} /><span>mm</span></span></label>}
+              <label className="text-toggle"><input type="checkbox" checked={drawingShape.filled} onChange={(event) => setDrawingShape({ ...drawingShape, filled: event.target.checked })} /> Filled shape (off: outline)</label>
               <label className="text-toggle"><input type="checkbox" checked={drawingShape.compensateRounding} onChange={(event) => setDrawingShape({ ...drawingShape, compensateRounding: event.target.checked })} /> Compensate rounding for width</label>
               <p>{drawingShapeSelected ? "Depth and radii are in mm before object and coaster scaling. Scaling stretches the outline and its rounding." : "Drag to size. Depth and radii are in mm; negative depth points outward. Large radii may be limited."}</p>
             </div>
@@ -327,7 +331,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
