@@ -39,6 +39,10 @@ export default function Home() {
   const [curvedText, setCurvedText] = useState(false);
   const [textInsetMm, setTextInsetMm] = useState(4);
   const [textPathMode, setTextPathMode] = useState(false);
+  const [textCircleMode, setTextCircleMode] = useState(false);
+  const [textCircleRadiusMm, setTextCircleRadiusMm] = useState(25);
+  const [textCircleAngle, setTextCircleAngle] = useState(0);
+  const [textCircleClockwise, setTextCircleClockwise] = useState(true);
   const [textPathPointCount, setTextPathPointCount] = useState<3 | 4 | 5>(3);
   const [textSpacingMm, setTextSpacingMm] = useState(0);
   const [textShadowEnabled, setTextShadowEnabled] = useState(false);
@@ -92,6 +96,10 @@ export default function Home() {
     setWordArtStyle(settings.wordArtStyle);
     setTextSpacingMm(settings.textSpacingMm);
     setTextPathMode(settings.textPathMode);
+    setTextCircleMode(settings.textCircleMode ?? false);
+    setTextCircleRadiusMm(settings.textCircleRadiusMm ?? 25);
+    setTextCircleAngle(settings.textCircleAngle ?? 0);
+    setTextCircleClockwise(settings.textCircleClockwise ?? true);
     setTextPathPointCount(settings.textPathPointCount);
     setTextShadowEnabled(settings.textShadowEnabled);
     setTextShadowColor(settings.textShadowColor);
@@ -258,12 +266,18 @@ export default function Home() {
           <input id="text-shadow-offset" type="number" min={0.1} max={5} step={0.1} value={textShadowOffsetMm} onChange={(event) => setTextShadowOffsetMm(Number(event.target.value))} /><span>mm</span>
         </>}
         <div className="curve-controls">
-          <label className="text-toggle"><input type="checkbox" checked={textPathMode} onChange={(event) => { setTextPathMode(event.target.checked); if (event.target.checked) setCurvedText(false); }} /><span>Curve with control points</span></label>
+          <label className="text-toggle"><input type="checkbox" checked={textPathMode} onChange={(event) => { setTextPathMode(event.target.checked); if (event.target.checked) { setCurvedText(false); setTextCircleMode(false); } }} /><span>Curve with control points</span></label>
           {textPathMode && <><label htmlFor="text-path-points">Control points</label><select id="text-path-points" value={textPathPointCount} onChange={(event) => setTextPathPointCount(Number(event.target.value) as 3 | 4 | 5)}><option value={3}>3</option><option value={4}>4</option><option value={5}>5</option></select></>}
         </div>
-        <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => { setCurvedText(event.target.checked); if (event.target.checked) setTextPathMode(false); }} /><span>Follow coaster top edge</span></label>
+        <label className="text-toggle"><input type="checkbox" checked={textCircleMode} onChange={(event) => { setTextCircleMode(event.target.checked); if (event.target.checked) { setCurvedText(false); setTextPathMode(false); } }} /><span>Follow circle</span></label>
+        {textCircleMode && <>
+          <label htmlFor="text-circle-radius">Radius</label><input id="text-circle-radius" type="number" min={2} max={200} step={0.5} value={textCircleRadiusMm} onChange={(event) => setTextCircleRadiusMm(event.target.valueAsNumber)} /><span>mm</span>
+          <label htmlFor="text-circle-angle">Center angle</label><input id="text-circle-angle" type="number" min={-360} max={360} step={1} value={textCircleAngle} onChange={(event) => setTextCircleAngle(event.target.valueAsNumber)} /><span>°</span>
+          <label htmlFor="text-circle-direction">Direction</label><select id="text-circle-direction" value={textCircleClockwise ? "clockwise" : "counterclockwise"} onChange={(event) => setTextCircleClockwise(event.target.value === "clockwise")}><option value="clockwise">Clockwise</option><option value="counterclockwise">Counterclockwise</option></select>
+        </>}
+        <label className="text-toggle"><input type="checkbox" checked={curvedText} onChange={(event) => { setCurvedText(event.target.checked); if (event.target.checked) { setTextPathMode(false); setTextCircleMode(false); } }} /><span>Follow coaster top edge</span></label>
         {curvedText && <><label htmlFor="text-inset">Gap from edge</label><input id="text-inset" type="number" min={0} max={20} step={0.5} value={textInsetMm} onChange={(event) => setTextInsetMm(Number(event.target.value))} /><span>mm</span></>}
-        <span className="text-help">{textSelected ? "Editing selected text. Scaling also scales its size, spacing and shadow offset; values shown are before scaling." : textPathMode ? `Click ${textPathPointCount} points on the canvas to shape the text.` : curvedText ? "Gap is measured from the outside of the letters." : "Click the canvas to place text."}</span>
+        <span className="text-help">{textSelected ? "Editing selected text. Scaling also scales its size, spacing, circle radius and shadow offset; values shown are before scaling." : textPathMode ? `Click ${textPathPointCount} points on the canvas to shape the text.` : textCircleMode ? "Click the canvas to place the circle center. Angle 0° is at the top; long text can overlap." : curvedText ? "Gap is measured from the outside of the letters." : "Click the canvas to place text."}</span>
         <span className="text-warning">Fine or disconnected details may not print reliably. Slice and inspect the layer preview before printing.</span>
       </fieldset>
 
@@ -332,7 +346,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textCircleMode={textCircleMode} textCircleRadiusMm={textCircleRadiusMm} textCircleAngle={textCircleAngle} textCircleClockwise={textCircleClockwise} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

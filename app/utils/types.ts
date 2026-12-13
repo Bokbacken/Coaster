@@ -62,6 +62,10 @@ export interface TextSelectionSettings {
   textSpacingMm: number;
   textPathMode: boolean;
   textPathPointCount: 3 | 4 | 5;
+  textCircleMode?: boolean;
+  textCircleRadiusMm?: number;
+  textCircleAngle?: number;
+  textCircleClockwise?: boolean;
   textShadowEnabled: boolean;
   textShadowColor: string;
   textShadowOffsetMm: number;

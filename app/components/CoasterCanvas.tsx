@@ -7,7 +7,7 @@ import { bambuColors } from "../utils/colors";
 import { floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
 import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, ObjectClipboard, SelectionCapabilities, Stamp, Tool, WordArtStyle } from "../utils/types";
-import { layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
+import { layoutCircleGlyphs, layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
 import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "../utils/imageProcessing";
@@ -33,6 +33,10 @@ export interface Props {
   curvedText: boolean;
   textInsetMm: number;
   textPathMode: boolean;
+  textCircleMode: boolean;
+  textCircleRadiusMm: number;
+  textCircleAngle: number;
+  textCircleClockwise: boolean;
   textSpacingMm: number;
   textPathPointCount: 3 | 4 | 5;
   textShadowEnabled: boolean;
@@ -361,6 +365,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           textValue: p.textValue, textSizeMm: p.textSizeMm, textFont: p.textFont,
           wordArtStyle: p.wordArtStyle, textSpacingMm: p.textSpacingMm,
           textPathMode: p.textPathMode, textPathPointCount: p.textPathPointCount,
+          textCircleMode: p.textCircleMode,
+          textCircleRadiusMm: !p.textCircleMode && (!Number.isFinite(p.textCircleRadiusMm) || p.textCircleRadiusMm < 2 || p.textCircleRadiusMm > 200) ? 25 : p.textCircleRadiusMm,
+          textCircleAngle: !p.textCircleMode && (!Number.isFinite(p.textCircleAngle) || p.textCircleAngle < -360 || p.textCircleAngle > 360) ? 0 : p.textCircleAngle,
+          textCircleClockwise: p.textCircleClockwise,
           textShadowEnabled: p.textShadowEnabled, textShadowColor: p.textShadowColor,
           textShadowOffsetMm: p.textShadowOffsetMm, color: p.color,
         };
@@ -368,7 +376,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const textSettings = (data: EditableTextData): EditableTextSettings => {
         const { points: _points, mmPerPixel: _mmPerPixel, ...settings } = data;
         void _points; void _mmPerPixel;
-        return settings;
+        return { ...settings, textCircleMode: settings.textCircleMode ?? false,
+          textCircleRadiusMm: settings.textCircleRadiusMm ?? 25, textCircleAngle: settings.textCircleAngle ?? 0,
+          textCircleClockwise: settings.textCircleClockwise ?? true };
       };
       const sameTextSettings = (a: EditableTextSettings, b: EditableTextSettings) =>
         (Object.keys(a) as (keyof EditableTextSettings)[]).every((key) => a[key] === b[key]);
@@ -392,7 +402,11 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           strokeLineJoin: "round", originX: "center", originY: "center",
         }));
         const path = data.textPathMode ? scene : [scene[0], scene[scene.length - 1]];
-        const placements = layoutSplineGlyphs(path, glyphs.map((glyph) => glyph.width), data.textSpacingMm / data.mmPerPixel);
+        const widths = glyphs.map((glyph) => glyph.width);
+        const placements = data.textCircleMode
+          ? layoutCircleGlyphs([(scene[0][0] + scene[scene.length - 1][0]) / 2, (scene[0][1] + scene[scene.length - 1][1]) / 2],
+            data.textCircleRadiusMm! / data.mmPerPixel, data.textCircleAngle!, data.textCircleClockwise!, widths, data.textSpacingMm / data.mmPerPixel)
+          : layoutSplineGlyphs(path, widths, data.textSpacingMm / data.mmPerPixel);
         const shadows: FabricObject[] = [];
         glyphs.forEach((glyph, i) => {
           const position = placements[i];
@@ -495,7 +509,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           } else if (lastTextProps && !sameTextSettings(settings, lastTextProps)) {
             const previous = lastTextProps;
             lastTextProps = settings;
-            const updated = { ...selectedText.editableText };
+            const updated = { ...selectedText.editableText, ...textSettings(selectedText.editableText) };
             for (const key of Object.keys(settings) as (keyof EditableTextSettings)[]) {
               if (settings[key] !== previous[key]) Object.assign(updated, { [key]: settings[key] });
             }
@@ -503,6 +517,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
                 Number.isFinite(updated.textSizeMm) && updated.textSizeMm >= 2 && updated.textSizeMm <= 20 &&
                 Number.isFinite(updated.textSpacingMm) && updated.textSpacingMm >= -2 && updated.textSpacingMm <= 10 &&
                 Number.isFinite(updated.textShadowOffsetMm) && updated.textShadowOffsetMm >= 0 && updated.textShadowOffsetMm <= 5 &&
+                (!updated.textCircleMode || (Number.isFinite(updated.textCircleRadiusMm) && updated.textCircleRadiusMm! >= 2 && updated.textCircleRadiusMm! <= 200 &&
+                  Number.isFinite(updated.textCircleAngle) && updated.textCircleAngle! >= -360 && updated.textCircleAngle! <= 360)) &&
                 normalizeHex(updated.color) && normalizeHex(updated.textShadowColor)) {
               let scene = scenePoints(selectedText);
               if (scene.length !== updated.textPathPointCount) {
@@ -1103,6 +1119,11 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             setError("Text inset must be between 0 and 20 mm.");
             return;
           }
+          if (settings.textCircleMode && (!Number.isFinite(settings.textCircleRadiusMm) || settings.textCircleRadiusMm < 2 || settings.textCircleRadiusMm > 200 ||
+              !Number.isFinite(settings.textCircleAngle) || settings.textCircleAngle < -360 || settings.textCircleAngle > 360)) {
+            setError("Circle radius must be 2–200 mm and center angle must be between -360° and 360°.");
+            return;
+          }
           const mmPerPixel = physicalScale(settings.params) / SIZE;
           const fontSize = settings.textSizeMm / mmPerPixel;
           const fill = selectedColor();
@@ -1172,7 +1193,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           }
           c.add(object);
           configure();
-          commit(settings.textPathMode || settings.curvedText ? "Place curved text" : "Place text");
+          commit(settings.textPathMode || settings.textCircleMode || settings.curvedText ? "Place curved text" : "Place text");
           return;
         }
         if (tool === "stamp") {

@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { insetPath, layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath } from "../app/utils/textGeometry.ts";
+import { insetPath, layoutCircleGlyphs, layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath } from "../app/utils/textGeometry.ts";
+
+test("circle layout centers text at the requested angle and follows the selected direction", () => {
+  const top = layoutCircleGlyphs([10, 20], 10, 0, true, [2, 2, 2], 1);
+  assert(Math.abs(top[1].x - 10) < 1e-10);
+  assert(Math.abs(top[1].y - 10) < 1e-10);
+  assert(Math.abs(top[1].angle) < 1e-10);
+  assert(top[0].x < top[1].x && top[2].x > top[1].x);
+  const reverse = layoutCircleGlyphs([10, 20], 10, 0, false, [2, 2, 2], 1);
+  assert(reverse[0].x > reverse[1].x && reverse[2].x < reverse[1].x);
+  assert.equal(reverse[1].angle, -180);
+  const right = layoutCircleGlyphs([10, 20], 10, 90, true, [2], 0);
+  assert.deepEqual(right[0], { x: 20, y: 20, angle: 90 });
+  assert.deepEqual(layoutCircleGlyphs([0, 0], 10, 0, true, [], 0), []);
+});
 
 test("finds the upper edge across outlines with different winding and shape", () => {
   assert.deepEqual(upperEdgePath([[0, 0], [10, 0], [10, 10], [0, 10]]), [[0, 0], [10, 0]]);

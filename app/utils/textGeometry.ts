@@ -8,6 +8,10 @@ export interface EditableTextSettings {
   textSpacingMm: number;
   textPathMode: boolean;
   textPathPointCount: 3 | 4 | 5;
+  textCircleMode?: boolean;
+  textCircleRadiusMm?: number;
+  textCircleAngle?: number;
+  textCircleClockwise?: boolean;
   textShadowEnabled: boolean;
   textShadowColor: string;
   textShadowOffsetMm: number;
@@ -33,6 +37,22 @@ export interface Placement {
   x: number;
   y: number;
   angle: number;
+}
+
+/** Center glyphs on a circle, with angle measured clockwise from the top. */
+export function layoutCircleGlyphs(center: Point, radius: number, angle: number, clockwise: boolean, widths: number[], gap: number): Placement[] {
+  const direction = clockwise ? 1 : -1;
+  const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
+  let cursor = -total / 2;
+  return widths.map((width) => {
+    const theta = (angle - 90) * Math.PI / 180 + direction * (cursor + width / 2) / radius;
+    cursor += width + gap;
+    return {
+      x: center[0] + radius * Math.cos(theta),
+      y: center[1] + radius * Math.sin(theta),
+      angle: theta * 180 / Math.PI + direction * 90,
+    };
+  });
 }
 
 /** Sample a Catmull–Rom spline through the supplied control points. */

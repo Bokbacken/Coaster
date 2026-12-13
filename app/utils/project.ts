@@ -131,8 +131,14 @@ export function validateProjectCanvas(canvas: unknown): unknown {
       const fields = ["textValue", "textSizeMm", "textFont", "wordArtStyle", "textSpacingMm",
         "textPathMode", "textPathPointCount", "textShadowEnabled", "textShadowColor",
         "textShadowOffsetMm", "color", "points", "mmPerPixel"];
-      keys(data, new Set(fields));
-      if (Object.keys(data).length !== fields.length ||
+      const circleFields = ["textCircleMode", "textCircleRadiusMm", "textCircleAngle", "textCircleClockwise"];
+      keys(data, new Set([...fields, ...circleFields]));
+      if (fields.some((field) => !(field in data)) ||
+          (data.textCircleMode !== undefined && typeof data.textCircleMode !== "boolean") ||
+          (data.textCircleClockwise !== undefined && typeof data.textCircleClockwise !== "boolean") ||
+          (data.textCircleRadiusMm !== undefined && (typeof data.textCircleRadiusMm !== "number" || !Number.isFinite(data.textCircleRadiusMm) || data.textCircleRadiusMm < 2 || data.textCircleRadiusMm > 200)) ||
+          (data.textCircleAngle !== undefined && (typeof data.textCircleAngle !== "number" || !Number.isFinite(data.textCircleAngle) || data.textCircleAngle < -360 || data.textCircleAngle > 360)) ||
+          (data.textCircleMode === true && (data.textPathMode === true || data.textCircleRadiusMm === undefined || data.textCircleAngle === undefined || data.textCircleClockwise === undefined)) ||
           typeof data.textValue !== "string" || data.textValue.length > 200 ||
           !["Arial", "Georgia", "monospace"].includes(data.textFont as string) ||
           !["classic", "bold", "outline", "boldOutline", "italic", "boldItalic"].includes(data.wordArtStyle as string) ||

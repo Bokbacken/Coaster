@@ -70,6 +70,12 @@ test("validates bounded editable text metadata without affecting legacy groups",
   };
   const canvas = { objects: [{ type: "Group", objects: [], editableText }] };
   assert.deepEqual(validateProjectCanvas(canvas), canvas);
+  const circle = { ...editableText, textPathMode: false, textCircleMode: true, textCircleRadiusMm: 25, textCircleAngle: -90, textCircleClockwise: true };
+  const circleCanvas = { objects: [{ type: "Group", objects: [], editableText: circle }] };
+  assert.deepEqual(parse({ ...project(circleCanvas), backCanvas: circleCanvas }).backCanvas, circleCanvas);
+  for (const bad of [{ textCircleRadiusMm: 0 }, { textCircleAngle: Infinity }, { textCircleClockwise: "yes" }, { textPathMode: true }, { textCircleRadiusMm: undefined }]) {
+    assert.throws(() => validateProjectCanvas({ objects: [{ type: "Group", objects: [], editableText: { ...circle, ...bad } }] }));
+  }
   for (const bad of [
     { points: [[0, 0]] }, { points: [[0, 0], [10, Infinity], [20, 0]] },
     { textSpacingMm: -3 }, { textValue: "x".repeat(201) }, { color: "red" },
