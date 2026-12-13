@@ -153,12 +153,8 @@ kbd { font-family: inherit; font-size: 10px; border: 1px solid #dde1d6; border-r
 .canvas-actions button:not(:disabled):hover { border-color: #9baa8f; background: #f7f9f4; }
 .canvas-actions button:disabled { cursor: not-allowed; opacity: .45; }
 .canvas-actions button > kbd { font-size: 9px; }
-.arrange-menu { position: relative; align-self: center; }
-.arrange-menu > summary { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 12px; cursor: pointer; list-style: none; }
-.arrange-menu > summary::-webkit-details-marker { display: none; }
-.arrange-menu > summary::after { content: "▾"; color: var(--muted); }
-.arrange-menu[open] > summary { border-color: #9baa8f; background: #f7f9f4; }
-.arrange-controls { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; grid-template-columns: repeat(4, max-content); gap: 7px; width: max-content; max-width: min(590px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 12px 30px #17201526; }
+.menu-popover.arrange-menu-popover { width: min(660px, calc(100vw - 32px)); }
+.menu-popover.arrange-menu-popover .arrange-controls { position: static; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; width: auto; max-width: none; padding: 0; border: 0; box-shadow: none; }
 .arrange-controls label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
 .arrange-controls button { flex: none; min-width: 0; min-height: 38px; padding: 7px 9px; }
 .arrange-controls select { min-height: 38px; }

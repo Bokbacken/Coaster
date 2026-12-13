@@ -12,6 +12,7 @@ import type { CanvasHandle, CoasterParams, DesignSnapshot, ImageSelection } from
 
 type Props = {
   canvas: RefObject<CanvasHandle | null>;
+  selectionCanvas: RefObject<CanvasHandle | null>;
   backCanvas: RefObject<CanvasHandle | null>;
   hasBack: boolean;
   projectName: string;
@@ -21,6 +22,7 @@ type Props = {
   amsCount: number;
   disabled: boolean;
   canvasBusy: boolean;
+  arrangeDisabled: boolean;
   snapshot: DesignSnapshot | null;
   designColorCount: number;
   palette: readonly { name: string; hex: string; loaded?: boolean }[];
@@ -33,9 +35,16 @@ type Props = {
   onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
   onPaletteChange: (palette: { name: string; hex: string; loaded?: boolean }[]) => void;
   onAmsCountChange: (count: number) => void;
+  selectionCount: number;
+  rotationStep: number;
+  skewStep: number;
+  alignmentTarget: "selection" | "plate";
+  onRotationStepChange: (step: number) => void;
+  onSkewStepChange: (step: number) => void;
+  onAlignmentTargetChange: (target: "selection" | "plate") => void;
 };
 
-export default function MenuBar({ canvas, backCanvas, hasBack, projectName, sharedProjectId, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
+export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, selectionCount, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -80,7 +89,32 @@ export default function MenuBar({ canvas, backCanvas, hasBack, projectName, shar
           <FilamentManager disabled={disabled} onPaletteChange={onPaletteChange} onAmsCountChange={onAmsCountChange} />
         </div>
       </details>
-      <span className="menu-hint">Projects & export · shape · image · filament</span>
+      <details name="workspace-menu">
+        <summary>Arrange</summary>
+        <div className="menu-popover arrange-menu-popover">
+          <div className="arrange-controls" role="group" aria-label="Arrange selected objects">
+            <label>Rotate° <input aria-label="Rotation step in degrees" type="number" min="1" max="90" value={rotationStep} onChange={(event) => onRotationStepChange(Math.max(1, Math.min(90, Number(event.target.value) || 1)))} /></label>
+            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: -rotationStep })} title="Rotate selection counterclockwise">↶ Rotate</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: rotationStep })} title="Rotate selection clockwise">↷ Rotate</button>
+            <label>Skew° <input aria-label="Skew step in degrees" type="number" min="1" max="15" value={skewStep} onChange={(event) => onSkewStepChange(Math.max(1, Math.min(15, Number(event.target.value) || 1)))} /></label>
+            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewX: -skewStep })} title="Skew selection horizontally">Skew X−</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewX: skewStep })} title="Skew selection horizontally">Skew X+</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewY: -skewStep })} title="Skew selection vertically">Skew Y−</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewY: skewStep })} title="Skew selection vertically">Skew Y+</button>
+            <label>Align to <select aria-label="Alignment target" value={alignmentTarget} onChange={(event) => onAlignmentTargetChange(event.target.value as "selection" | "plate")}><option value="selection">Selection</option><option value="plate">Coaster</option></select></label>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("left", alignmentTarget)}>Align left</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("hcenter", alignmentTarget)}>Center H</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("right", alignmentTarget)}>Align right</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("top", alignmentTarget)}>Align top</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("vcenter", alignmentTarget)}>Center V</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("bottom", alignmentTarget)}>Align bottom</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("geometric", alignmentTarget)}>Geometric center</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < 3} onClick={() => selectionCanvas.current?.distributeSelection("horizontal")} title="Space objects evenly horizontally">Distribute H</button>
+            <button type="button" disabled={arrangeDisabled || selectionCount < 3} onClick={() => selectionCanvas.current?.distributeSelection("vertical")} title="Space objects evenly vertically">Distribute V</button>
+          </div>
+        </div>
+      </details>
+      <span className="menu-hint">Projects & export · shape · image · filament · arrange</span>
     </nav>
   );
 }
