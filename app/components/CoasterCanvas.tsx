@@ -181,7 +181,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         return !!colored.throughColor || !!colored.getObjects?.().some(hasThroughColor);
       };
       const selectedColor = () => normalizeHex(propsRef.current.color) ?? bambuColors[0].hex.toUpperCase();
-      const width = () => Math.max(1, Math.min(120, propsRef.current.brushSize || 1));
+      const width = () => Math.max(0.1, Math.min(120, propsRef.current.brushSize || 0.1));
       const syncThroughOverlay = () => {
         const source = propsRef.current.params.doubleSided ? propsRef.current.oppositeThroughImage : undefined;
         if (source === throughOverlaySource) return;

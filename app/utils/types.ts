@@ -47,7 +47,7 @@ export const defaults: CoasterParams = {
 };
 
 export type Tool = "select" | "pencil" | "line" | "polygon" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
-export type DrawingShapeSettings = Pick<CoasterParams, "polygonSides" | "polygonEqualSides" | "compensateRounding" | "starPoints" | "starDepth" | "innerCornerRadius" | "outerCornerRadius"> & { shape: "polygon" | "star"; filled: boolean };
+export type DrawingShapeSettings = Pick<CoasterParams, "polygonSides" | "polygonEqualSides" | "compensateRounding" | "starPoints" | "starDepth" | "innerCornerRadius" | "outerCornerRadius"> & { shape: "polygon" | "star"; filled?: boolean };
 export type Stamp =
   | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
   | "dogPaw" | "catPaw" | "chickenPaw" | "moosePaw";

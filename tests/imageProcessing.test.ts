@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cropPixelImage, findSmallImageComponents, imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, removeSmallImageComponents, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
+import { cropPixelImage, findSmallImageComponents, imagePixelPalette, isImportedImageMetadata, processImage, rasterDimensions, remapImageColors, removeSmallImageComponents, smoothImageContours, unavailableColorMappings } from "../app/utils/imageProcessing.ts";
 
 const image = (width: number, pixels: number[][]) => ({
   width, height: pixels.length / width, data: new Uint8ClampedArray(pixels.flat()),
@@ -24,7 +24,7 @@ test("crop margins return an independent image with bounded dimensions", () => {
   const cropped = cropPixelImage(input, { left: 33, top: 0, right: 0, bottom: 50 });
   assert.equal(cropped.width, 2);
   assert.equal(cropped.height, 1);
-  assert.deepEqual(rgb(cropped.data), [[5, 0, 0, 255], [6, 0, 0, 255]]);
+  assert.deepEqual(rgb(cropped.data), [[2, 0, 0, 255], [3, 0, 0, 255]]);
   assert.deepEqual(input.data, before);
   assert.equal(cropPixelImage(image(1, [black]), { left: 45, top: 45, right: 45, bottom: 45 }).width, 1);
 });
@@ -45,6 +45,22 @@ test("small image component review detects thin disconnected features and remove
   assert.equal(removed.data[(1 * 8 + 6) * 4 + 3], 0);
   assert.equal(removed.data[(4 * 8 + 6) * 4 + 3], 255);
   assert.deepEqual(input.data, before);
+});
+
+test("contour smoothing removes isolated pixel noise without inventing colors or mutating input", () => {
+  const input = image(5, [
+    black, black, black, black, black,
+    black, black, black, black, black,
+    black, black, white, black, black,
+    black, black, black, black, black,
+    black, black, black, black, black,
+  ]);
+  const before = input.data.slice();
+  const smoothed = smoothImageContours(input, 1);
+  assert.deepEqual(smoothed.colors, ["#000000"]);
+  assert.deepEqual(rgb(smoothed.data), Array.from({ length: 25 }, () => black));
+  assert.deepEqual(input.data, before);
+  assert.deepEqual(smoothImageContours(input, 0).data, input.data);
 });
 
 test("only identifiable imports are recolorable and palettes use actual visible pixels", () => {

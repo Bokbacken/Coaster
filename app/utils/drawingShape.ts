@@ -31,7 +31,7 @@ export function isEditableDrawingShape(value: unknown): value is EditableDrawing
   return shape.width >= 0 && shape.height >= 0 && shape.width <= 800 && shape.height <= 800 &&
     shape.mmPerPixel >= 0.001 && shape.mmPerPixel <= 100 &&
     shape.innerCornerRadius >= 0 && shape.outerCornerRadius >= 0 &&
-    drawingShapePoints(shape, [0, 0], [shape.width, shape.height], shape.mmPerPixel).length > 2;
+    drawingShapePoints({ ...shape, filled: shape.filled ?? true }, [0, 0], [shape.width, shape.height], shape.mmPerPixel).length > 2;
 }
 
 export function drawingShapeSettings(data: EditableDrawingShape): DrawingShapeSettings {

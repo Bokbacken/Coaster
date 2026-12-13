@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { cropPixelImage, findSmallImageComponents, imagePixelPalette, processImage, remapImageColors, removeSmallImageComponents, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
+import { cropPixelImage, findSmallImageComponents, imagePixelPalette, processImage, remapImageColors, removeSmallImageComponents, smoothImageContours, unavailableColorMappings, type PixelImage } from "../utils/imageProcessing";
 import { pasteRasterImage, readRasterImage } from "../utils/imageImport";
 import styles from "./imageImport.module.css";
 
@@ -23,6 +23,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   const request = useRef(0);
   const [source, setSource] = useState<PixelImage | null>(null);
   const [colors, setColors] = useState(4);
+  const [smoothness, setSmoothness] = useState(0);
   const [strengthen, setStrengthen] = useState(0);
   const [removeWhite, setRemoveWhite] = useState(false);
   const [whiteThreshold, setWhiteThreshold] = useState(245);
@@ -33,7 +34,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   const [alphaThreshold, setAlphaThreshold] = useState(128);
   const [throughColor, setThroughColor] = useState(false);
   const [cropMargins, setCropMargins] = useState({ left: 0, top: 0, right: 0, bottom: 0 });
-  const [removeSmall, setRemoveSmall] = useState(false);
+  const [removeSmallSelection, setRemoveSmallSelection] = useState<{ image: PixelImage; threshold: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
@@ -50,9 +51,10 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
   }) : null, [source, limit, selectedColors, strengthen, removeWhite, whiteThreshold,
     alphaThreshold, removeColor, transparentColor, transparentAlpha, colorTolerance]);
   // Mappings belong to one processed result, not to unrelated colors after an adjustment.
-  const mapping = mappingState?.source === result ? mappingState.mapping : noMappings;
-  const selected = mappingState?.source === result ? mappingState.selected : null;
-  const mappedResult = useMemo(() => result ? remapImageColors(result, mapping) : null, [result, mapping]);
+  const smoothedResult = useMemo(() => result ? smoothImageContours(result, smoothness) : null, [result, smoothness]);
+  const selected = mappingState?.source === smoothedResult ? mappingState.selected : null;
+  const currentMapping = mappingState?.source === smoothedResult ? mappingState.mapping : noMappings;
+  const mappedResult = useMemo(() => smoothedResult ? remapImageColors(smoothedResult, currentMapping) : null, [smoothedResult, currentMapping]);
   const croppedResult = useMemo(() => {
     if (!mappedResult) return null;
     const cropped = cropPixelImage(mappedResult, cropMargins);
@@ -62,6 +64,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
     ? 2 * nozzleSize * 600 * Math.max(croppedResult.width, croppedResult.height) / (500 * coasterScaleMm)
     : 1;
   const smallComponents = useMemo(() => croppedResult ? findSmallImageComponents(croppedResult, minFeaturePixels) : [], [croppedResult, minFeaturePixels]);
+  const removeSmall = !!croppedResult && removeSmallSelection?.image === croppedResult && removeSmallSelection.threshold === minFeaturePixels;
   const cleanedResult = useMemo(() => croppedResult && removeSmall ? removeSmallImageComponents(croppedResult, minFeaturePixels) : croppedResult, [croppedResult, minFeaturePixels, removeSmall]);
   const previewResult = cleanedResult;
   const paletteChoices = useMemo(() => {
@@ -73,7 +76,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
       return true;
     });
   }, [palette]);
-  const unavailable = unavailableColorMappings(mapping, paletteChoices.map(({ hex }) => hex));
+  const unavailable = unavailableColorMappings(currentMapping, paletteChoices.map(({ hex }) => hex));
 
   useEffect(() => () => { request.current++; }, []);
   useEffect(() => {
@@ -89,7 +92,7 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
     setError("");
     setSource(null);
     setCropMargins({ left: 0, top: 0, right: 0, bottom: 0 });
-    setRemoveSmall(false);
+    setRemoveSmallSelection(null);
     if (!file) { setLoading(false); return; }
     setLoading(true);
     try {
@@ -152,6 +155,9 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
         <label htmlFor={`${id}-strength`}>Strengthen dark contours: {strengthen} px</label>
         <input id={`${id}-strength`} type="range" min="0" max="3" value={strengthen} onChange={(event) => setStrengthen(Number(event.target.value))} />
         <p>Expands darker colors into neighboring lighter or transparent pixels; details may merge.</p>
+        <label htmlFor={`${id}-smoothness`}>Smooth jagged color boundaries: {smoothness} passes</label>
+        <input id={`${id}-smoothness`} type="range" min="0" max="3" value={smoothness} onChange={(event) => setSmoothness(Number(event.target.value))} />
+        <p>Applies a local pixel majority filter. It smooths raster edges and fills small color gaps, but does not create editable vector paths or guarantee uniform stroke thickness.</p>
         <label className={styles.check}><input type="checkbox" checked={removeWhite} onChange={(event) => setRemoveWhite(event.target.checked)} /> Remove near-white pixels</label>
         {removeWhite && <>
           <label htmlFor={`${id}-white`}>White threshold: {whiteThreshold}</label>
@@ -181,12 +187,11 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
               {edge[0].toUpperCase() + edge.slice(1)} crop: {cropMargins[edge]}%
               <input aria-label={`${edge} crop`} type="range" min="0" max="45" value={cropMargins[edge]} onChange={(event) => {
                 setCropMargins({ ...cropMargins, [edge]: Number(event.target.value) });
-                setRemoveSmall(false);
               }} />
             </label>)}
             <button type="button" disabled={!Object.values(cropMargins).some(Boolean)} onClick={() => {
               setCropMargins({ left: 0, top: 0, right: 0, bottom: 0 });
-              setRemoveSmall(false);
+              setRemoveSmallSelection(null);
             }}>Reset crop</button>
           </fieldset>
           <canvas ref={previewRef} className={styles.preview} aria-label="Processed image preview" />
@@ -196,24 +201,24 @@ export default function ImageImport({ disabled = false, onImport, maxColors, pal
               {smallComponents.slice(0, 12).map((component, index) => <li key={`${component.color}-${index}`}>{component.color}: {component.width} × {component.height} px, {component.pixels} px area</li>)}
             </ul>
             {smallComponents.length > 12 && <p>{smallComponents.length - 12} more flagged details.</p>}
-            <button type="button" onClick={() => setRemoveSmall(!removeSmall)}>{removeSmall ? "Restore flagged details" : `Remove all ${smallComponents.length} flagged details`}</button>
+            <button type="button" onClick={() => setRemoveSmallSelection(removeSmall ? null : { image: croppedResult, threshold: minFeaturePixels })}>{removeSmall ? "Restore flagged details" : `Remove all ${smallComponents.length} flagged details`}</button>
           </div>}
           <p>Click a detected color, then choose a filament. Multiple colors can share one filament. Changing image processing resets these mappings.</p>
           <div className={styles.palette} role="group" aria-label="Detected image colors">
-            {result.colors.map((color) => <button type="button" className={styles.detected} key={color} aria-label={`Detected color ${color}, mapped to ${mapping[color] ?? color}${unavailable.includes(color) ? ", filament unavailable" : ""}`} aria-pressed={selected === color} onClick={() => setMappingState({ source: result, mapping, selected: color })}><span className={styles.swatch} style={{ backgroundColor: color }} aria-hidden="true" />{color} → {mapping[color] ?? color}{unavailable.includes(color) ? " (unavailable)" : ""}</button>)}
+            {smoothedResult?.colors.map((color) => <button type="button" className={styles.detected} key={color} aria-label={`Detected color ${color}, mapped to ${currentMapping[color] ?? color}${unavailable.includes(color) ? ", filament unavailable" : ""}`} aria-pressed={selected === color} onClick={() => setMappingState({ source: smoothedResult, mapping: currentMapping, selected: color })}><span className={styles.swatch} style={{ backgroundColor: color }} aria-hidden="true" />{color} → {currentMapping[color] ?? color}{unavailable.includes(color) ? " (unavailable)" : ""}</button>)}
           </div>
           {selected && <>
             <label htmlFor={`${id}-filament`}>Filament for {selected}</label>
             <select id={`${id}-filament`} value="" onChange={(event) => {
-              if (event.target.value) setMappingState({ source: result, selected, mapping: { ...mapping, [selected]: event.target.value.toLowerCase() } });
+              if (event.target.value && smoothedResult) setMappingState({ source: smoothedResult, selected, mapping: { ...currentMapping, [selected]: event.target.value.toLowerCase() } });
             }}>
               <option value="" disabled>Choose filament</option>
               {paletteChoices.map(({ name, hex, loaded }) => <option key={hex.toLowerCase()} value={hex}>{name} ({hex.toUpperCase()}){loaded ? " (loaded in AMS)" : ""}</option>)}
             </select>
             <button type="button" onClick={() => {
-              const next = { ...mapping };
+              const next = { ...currentMapping };
               delete next[selected];
-              setMappingState({ source: result, selected, mapping: next });
+              if (smoothedResult) setMappingState({ source: smoothedResult, selected, mapping: next });
             }}>Use detected color</button>
           </>}
           <p aria-live="polite">Result: {previewResult.colors.length} distinct {previewResult.colors.length === 1 ? "color" : "colors"}. {maxColors} available filament {maxColors === 1 ? "color" : "colors"} for the whole design, including the base.</p>

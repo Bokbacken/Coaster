@@ -85,6 +85,42 @@ export function removeSmallImageComponents(image: PixelImage, minDimension: numb
   return { ...result, colors: imagePixelPalette(result), removed: components.length };
 }
 
+/** Apply a discrete 3×3 majority filter to opaque/transparent color regions without inventing colors. */
+export function smoothImageContours(image: PixelImage, iterations: number): PixelImage & { colors: string[] } {
+  validatePixelImage(image);
+  const passes = clamp(iterations, 0, 3);
+  let data = new Uint8ClampedArray(image.data);
+  for (let pass = 0; pass < passes; pass++) {
+    const next = new Uint8ClampedArray(data);
+    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      const counts = new Map<number, number>();
+      const colors = new Map<number, readonly [number, number, number, number]>();
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= image.width || ny < 0 || ny >= image.height) continue;
+        const p = (ny * image.width + nx) * 4;
+        const key = ((data[p] << 24) | (data[p + 1] << 16) | (data[p + 2] << 8) | data[p + 3]) >>> 0;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        colors.set(key, [data[p], data[p + 1], data[p + 2], data[p + 3]]);
+      }
+      const current = (y * image.width + x) * 4;
+      const currentKey = ((data[current] << 24) | (data[current + 1] << 16) |
+        (data[current + 2] << 8) | data[current + 3]) >>> 0;
+      let winner = currentKey, winningCount = counts.get(currentKey) ?? 0;
+      for (const [key, count] of counts) {
+        if (count > winningCount || (count === winningCount && key === currentKey)) {
+          winner = key;
+          winningCount = count;
+        }
+      }
+      if (winner !== currentKey && winningCount >= 5) next.set(colors.get(winner)!, current);
+    }
+    data = next;
+  }
+  const result = { width: image.width, height: image.height, data };
+  return { ...result, colors: imagePixelPalette(result) };
+}
+
 /** Older imports have a throughColor flag; fill and erase rasters do not. */
 export function isImportedImageMetadata(value: { importedImage?: unknown; throughColor?: unknown }): boolean {
   return value.importedImage === true || (value.importedImage === undefined && typeof value.throughColor === "boolean");

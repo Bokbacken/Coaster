@@ -37,6 +37,7 @@ type Props = {
   onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
   onPaletteChange: (palette: { name: string; hex: string; loaded?: boolean }[]) => void;
   onAmsCountChange: (count: number) => void;
+  onNozzleSizeChange: (size: number) => void;
   selectionCount: number;
   rotationStep: number;
   skewStep: number;
@@ -46,7 +47,7 @@ type Props = {
   onAlignmentTargetChange: (target: "selection" | "plate") => void;
 };
 
-export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, selectionCount, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
+export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, onNozzleSizeChange, selectionCount, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -88,7 +89,7 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
       <details name="workspace-menu">
         <summary>Filament</summary>
         <div className="menu-popover filament-menu-popover">
-          <FilamentManager disabled={disabled} onPaletteChange={onPaletteChange} onAmsCountChange={onAmsCountChange} />
+          <FilamentManager disabled={disabled} onPaletteChange={onPaletteChange} onAmsCountChange={onAmsCountChange} onNozzleSizeChange={onNozzleSizeChange} />
         </div>
       </details>
       <details name="workspace-menu">
