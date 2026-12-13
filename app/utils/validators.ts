@@ -8,6 +8,9 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   const dimensions = [diameter, totalThickness, colorDepth, layerHeight];
   if (typeof params.extendBase !== "boolean") errors.push("Choose whether artwork extends the base.");
   if (typeof params.polygonEqualSides !== "boolean" || typeof params.compensateRounding !== "boolean") errors.push("Choose valid polygon and rounding options.");
+  if (typeof params.doubleSided !== "boolean" || typeof params.sameDesignBothSides !== "boolean" ||
+      typeof params.mirrorImage !== "boolean") errors.push("Choose valid printing-side options.");
+  if (params.sameDesignBothSides && !params.doubleSided) errors.push("Matching front and back artwork requires double-sided printing.");
   if (params.shape === "roundedRect") dimensions.push(height, params.cornerRadius);
   if (params.shape === "polygon") dimensions.push(height);
   if (params.shape === "triangle") dimensions.push(params.cornerRadius);
@@ -50,7 +53,6 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
     if (colorDepth > (totalThickness - 2 * layerHeight) / 2 + 1e-6) {
       errors.push("Double-sided color leaves too little core: keep at least two base layers.");
     }
-    if (params.sameDesignBothSides && !params.doubleSided) errors.push("Matching front and back artwork requires double-sided printing.");
   } else if (colorDepth > totalThickness - layerHeight + 1e-6) {
     errors.push("Color depth must leave at least one base layer.");
   }

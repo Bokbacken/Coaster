@@ -48,6 +48,8 @@ export default function Home() {
   const [singleSelections, setSingleSelections] = useState<[boolean, boolean]>([false, false]);
   const [selections, setSelections] = useState<[SelectionCapabilities, SelectionCapabilities]>([noSelection, noSelection]);
   const [alignmentTarget, setAlignmentTarget] = useState<"selection" | "plate">("selection");
+  const [rotationStep, setRotationStep] = useState(15);
+  const [skewStep, setSkewStep] = useState(5);
   const [hasClipboard, setHasClipboard] = useState(false);
   const clipboard = useRef<ObjectClipboard | null>(null);
   const [imageSelections, setImageSelections] = useState<[ImageSelection | null, ImageSelection | null]>([null, null]);
@@ -309,6 +311,14 @@ export default function Home() {
               <button type="button" disabled={busy || canvasBusy} onClick={() => canvas.current?.deleteSelection()} title="Delete selection (Del)" aria-label="Delete selection">⌫ <span>Delete</span> <kbd>Del</kbd></button>
               <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(-1)} title="Move one selected object backward">↓ <span>Backward</span></button>
               <button type="button" disabled={busy || canvasBusy || !singleSelections[side]} onClick={() => canvas.current?.moveSelection(1)} title="Move one selected object forward">↑ <span>Forward</span></button>
+              <label>Rotate° <input aria-label="Rotation step in degrees" type="number" min="1" max="90" value={rotationStep} onChange={(event) => setRotationStep(Math.max(1, Math.min(90, Number(event.target.value) || 1)))} /></label>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].count} onClick={() => canvas.current?.transformSelection({ rotation: -rotationStep })} title="Rotate selection counterclockwise">↶ Rotate</button>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].count} onClick={() => canvas.current?.transformSelection({ rotation: rotationStep })} title="Rotate selection clockwise">↷ Rotate</button>
+              <label>Skew° <input aria-label="Skew step in degrees" type="number" min="1" max="15" value={skewStep} onChange={(event) => setSkewStep(Math.max(1, Math.min(15, Number(event.target.value) || 1)))} /></label>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].count} onClick={() => canvas.current?.transformSelection({ skewX: -skewStep })} title="Skew selection horizontally">Skew X−</button>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].count} onClick={() => canvas.current?.transformSelection({ skewX: skewStep })} title="Skew selection horizontally">Skew X+</button>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].count} onClick={() => canvas.current?.transformSelection({ skewY: -skewStep })} title="Skew selection vertically">Skew Y−</button>
+              <button type="button" disabled={busy || canvasBusy || !selections[side].count} onClick={() => canvas.current?.transformSelection({ skewY: skewStep })} title="Skew selection vertically">Skew Y+</button>
               <button type="button" disabled={busy || canvasBusy || !selections[side].canGroup} onClick={() => canvas.current?.groupSelection()} title="Group selected objects, preserving their colors">Group</button>
               <button type="button" disabled={busy || canvasBusy || !selections[side].canUngroup} onClick={() => canvas.current?.ungroupSelection()} title="Ungroup the selected group">Ungroup</button>
               <label>Align to <select aria-label="Alignment target" value={alignmentTarget} onChange={(event) => setAlignmentTarget(event.target.value as "selection" | "plate")}><option value="selection">Selection</option><option value="plate">Coaster</option></select></label>

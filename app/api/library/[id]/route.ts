@@ -25,28 +25,28 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   } catch {
     return NextResponse.json({ error: "Could not read this file." }, { status: 500 });
   }
+}
 
-  export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
-    if (!sameOriginRequest(request)) {
-      return NextResponse.json({ error: "Only requests from this app are accepted." }, { status: 403 });
-    }
-    const { id } = await context.params;
-    const query = new URL(request.url).searchParams;
-    const kind = query.get("kind") ?? "";
-    const contentType = request.headers.get("content-type") ?? "";
-    if (kind !== "project" || contentType.split(";")[0].trim().toLowerCase() !== "application/json") {
-      return NextResponse.json({ error: "Only editable project files can be updated." }, { status: 400 });
-    }
-    try {
-      const bytes = await readLibraryRequestBody(request, 12 * 1024 * 1024);
-      const validKind = await validateLibraryContent(kind, contentType, bytes);
-      const entry = await updateLibraryFile(libraryDirectory(), id, validKind, bytes);
-      if (!entry) return NextResponse.json({ error: "The shared project no longer exists." }, { status: 404 });
-      return NextResponse.json(entry, { headers: { "Cache-Control": "no-store" } });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not update this project.";
-      const status = message.includes("too large") || message.includes("oversized") || message.includes("empty") ? 413 : 400;
-      return NextResponse.json({ error: message }, { status });
-    }
+export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!sameOriginRequest(request)) {
+    return NextResponse.json({ error: "Only requests from this app are accepted." }, { status: 403 });
+  }
+  const { id } = await context.params;
+  const query = new URL(request.url).searchParams;
+  const kind = query.get("kind") ?? "";
+  const contentType = request.headers.get("content-type") ?? "";
+  if (kind !== "project" || contentType.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return NextResponse.json({ error: "Only editable project files can be updated." }, { status: 400 });
+  }
+  try {
+    const bytes = await readLibraryRequestBody(request, 12 * 1024 * 1024);
+    const validKind = await validateLibraryContent(kind, contentType, bytes);
+    const entry = await updateLibraryFile(libraryDirectory(), id, validKind, bytes);
+    if (!entry) return NextResponse.json({ error: "The shared project no longer exists." }, { status: 404 });
+    return NextResponse.json(entry, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not update this project.";
+    const status = message.includes("too large") || message.includes("oversized") || message.includes("empty") ? 413 : 400;
+    return NextResponse.json({ error: message }, { status });
   }
 }

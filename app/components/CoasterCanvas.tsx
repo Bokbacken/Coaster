@@ -90,6 +90,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     copySelection: () => controllerRef.current?.copySelection(),
     pasteSelection: () => controllerRef.current?.pasteSelection(),
     moveSelection: (direction) => controllerRef.current?.moveSelection(direction),
+    transformSelection: (transform) => controllerRef.current?.transformSelection(transform),
     alignSelection: (alignment, target) => controllerRef.current?.alignSelection(alignment, target),
     groupSelection: () => controllerRef.current?.groupSelection(),
     ungroupSelection: () => controllerRef.current?.ungroupSelection(),
@@ -787,6 +788,31 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.requestRenderAll();
         commit(direction > 0 ? "Move layer forward" : "Move layer backward");
       };
+      const transformSelection: CanvasHandle["transformSelection"] = (transform) => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const rotation = transform.rotation ?? 0;
+        const skewX = transform.skewX ?? 0;
+        const skewY = transform.skewY ?? 0;
+        if (![rotation, skewX, skewY].every(Number.isFinite) ||
+            Math.abs(rotation) > 180 || Math.abs(skewX) > 15 || Math.abs(skewY) > 15) return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
+        if (!selected.length) return;
+        if (selected.some((object) => Math.abs(object.skewX + skewX) > 60 || Math.abs(object.skewY + skewY) > 60)) {
+          setError("Skew is limited to 60° in either direction.");
+          return;
+        }
+        selected.forEach((object) => {
+          object.set({
+            angle: ((object.angle + rotation) % 360 + 360) % 360,
+            skewX: object.skewX + skewX,
+            skewY: object.skewY + skewY,
+          });
+          object.setCoords();
+        });
+        c.getActiveObject()?.setCoords();
+        c.requestRenderAll();
+        commit(rotation ? "Rotate selection" : "Skew selection");
+      };
       const alignSelection: CanvasHandle["alignSelection"] = (alignment, target) => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
@@ -1409,7 +1435,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
         clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection,
-        alignSelection, groupSelection, ungroupSelection, configure, finishSpline,
+        alignSelection, groupSelection, ungroupSelection, transformSelection, configure, finishSpline,
         getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };
       configure();

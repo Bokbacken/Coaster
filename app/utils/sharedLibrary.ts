@@ -195,7 +195,8 @@ export async function updateLibraryFile(
   const files = await readdir(directory);
   const oldName = files.find((fileName) => {
     const match = ENTRY_FILE.exec(fileName);
-    return match?.[2].toLowerCase() === id.toLowerCase() && match[3].toLowerCase() === kind;
+    const extension = kind === "project" ? "json" : "3mf";
+    return match?.[2].toLowerCase() === id.toLowerCase() && match[3].toLowerCase() === extension;
   });
   if (!oldName) return null;
   const oldPath = path.join(directory, oldName);

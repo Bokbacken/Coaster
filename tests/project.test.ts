@@ -19,6 +19,15 @@ test("back canvas round trips independently and omitted legacy backs stay omitte
   assert.throws(() => parse({ ...legacy, backCanvas: null }));
 });
 
+test("same-design-on-both-sides is optional in old projects and requires double-sided mode", () => {
+  const { sameDesignBothSides: _ignored, ...oldParams } = defaults;
+  void _ignored;
+  assert.equal(parse({ ...project(), params: oldParams }).params.sameDesignBothSides, false);
+  assert.equal(parse(project()).params.sameDesignBothSides, false);
+  assert.equal(parse({ ...project(), params: { ...defaults, doubleSided: true, sameDesignBothSides: true } }).params.sameDesignBothSides, true);
+  assert.throws(() => parse({ ...project(), params: { ...defaults, sameDesignBothSides: true } }));
+});
+
 test("round trips native shapes, groups, paths, text and flattened PNG palettes", () => {
   const native = ([
     new Rect({ width: 10, height: 20, fill: "#123456" }),

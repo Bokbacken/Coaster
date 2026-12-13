@@ -89,6 +89,7 @@ export interface CanvasHandle {
   copySelection(): void;
   pasteSelection(): void;
   moveSelection(direction: -1 | 1): void;
+  transformSelection(transform: { rotation?: number; skewX?: number; skewY?: number }): void;
   alignSelection(alignment: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom" | "geometric", target: "selection" | "plate"): void;
   groupSelection(): void;
   ungroupSelection(): void;

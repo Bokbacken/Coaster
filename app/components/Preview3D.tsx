@@ -13,9 +13,11 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
   const mirrored = previewFaceFlip(params.mirrorImage, bottom, bottom && params.doubleSided ? "back" : "front");
   const throughMirrored = previewFaceFlip(params.mirrorImage, bottom, "front");
   const frontImage = snapshot?.image;
-  const backImage = snapshot?.back ? snapshot.back.image : snapshot?.surfaceOnlyImage ?? frontImage;
+  const backImage = params.sameDesignBothSides
+    ? snapshot?.surfaceOnlyImage ?? frontImage
+    : snapshot?.back ? snapshot.back.image : snapshot?.surfaceOnlyImage ?? frontImage;
   const surfaceImage = bottom && params.doubleSided ? backImage : frontImage;
-  const backThroughImage = params.doubleSided ? snapshot?.back?.throughColorImage : undefined;
+  const backThroughImage = params.doubleSided && !params.sameDesignBothSides ? snapshot?.back?.throughColorImage : undefined;
   const undersideView = bottom && params.doubleSided;
   const points = shapePoints({ ...params, diameter: Number.isFinite(params.diameter) ? params.diameter : 100, height: Number.isFinite(params.height) ? params.height : 80 }).map(([x, y]) => [undersideView ? 600 - x : x, y].join(",")).join(" ");
   const frontMaskFlip = params.mirrorImage !== undersideView;

@@ -38,7 +38,7 @@ async function transact<T>(mode: IDBTransactionMode, action: (store: IDBObjectSt
 export async function readRecoverySession(): Promise<RecoverySession | null> {
   const value = await transact<unknown>("readonly", (store) => store.get(RECORD));
   if (!value || typeof value !== "object") return null;
-  const record = value as { id?: unknown; project?: unknown; savedAt?: unknown };
+  const record = value as { id?: unknown; project?: unknown; savedAt?: unknown; projectName?: unknown; sharedProjectId?: unknown };
   return record.id === RECORD && typeof record.project === "string" && typeof record.savedAt === "number" &&
     typeof record.projectName === "string" && (record.sharedProjectId === null || typeof record.sharedProjectId === "string")
     ? { project: record.project, savedAt: record.savedAt, projectName: record.projectName, sharedProjectId: record.sharedProjectId as string | null }

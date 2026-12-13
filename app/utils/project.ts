@@ -33,7 +33,7 @@ const paramKeys = new Set([
   "shape", "diameter", "height", "cornerRadius", "extendBase", "totalThickness", "colorDepth", "layerHeight",
   "doubleSided", "mirrorImage", "supportColor", "coreColor", "polygonSides", "starPoints", "starDepth",
   "innerCornerRadius", "outerCornerRadius",
-  "polygonEqualSides", "compensateRounding",
+  "polygonEqualSides", "compensateRounding", "sameDesignBothSides",
 ]);
 const polygonParamKeys = new Set(["polygonSides", "starPoints", "starDepth", "innerCornerRadius", "outerCornerRadius"]);
 const newParamKeys = new Set(["polygonEqualSides", "compensateRounding", "sameDesignBothSides"]);

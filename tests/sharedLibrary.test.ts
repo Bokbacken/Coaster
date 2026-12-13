@@ -12,6 +12,7 @@ import {
   readLibraryFile,
   sameOriginRequest,
   saveLibraryFile,
+  updateLibraryFile,
   validateLibraryContent,
 } from "../app/utils/sharedLibrary.ts";
 
@@ -73,6 +74,24 @@ test("stores, lists and reads library files without allowing path traversal", as
     assert.equal(await readLibraryFile(directory, "../../etc/passwd"), null);
     assert.equal(await readLibraryFile(directory, "00000000-0000-0000-0000-000000000000"), null);
     assert.equal(savedModel.kind, "3mf");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("updates a shared project in place without creating duplicate filenames", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "coaster-library-update-"));
+  try {
+    const saved = await saveLibraryFile(directory, "My design", "project", projectBytes);
+    const changedProject = new TextEncoder().encode(JSON.stringify({
+      version: 1, params: { ...defaults, diameter: 110 }, colorLimit: 12, canvas: { objects: [] },
+    }));
+    const updated = await updateLibraryFile(directory, saved.id, "project", changedProject);
+    assert.equal(updated?.id, saved.id);
+    assert.equal(updated?.name, saved.name);
+    assert.equal((await listLibraryFiles(directory)).length, 1);
+    assert.deepEqual((await readLibraryFile(directory, saved.id))?.bytes, changedProject);
+    assert.equal(await updateLibraryFile(directory, randomUUID(), "project", changedProject), null);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
