@@ -268,3 +268,21 @@ export async function readLibraryFile(directory: string, id: string) {
   if (!entry) return null;
   return { entry, bytes: await readFile(filePath) };
 }
+
+export async function deleteLibraryFile(directory: string, id: string) {
+  if (!UUID.test(id)) return false;
+  const files = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const fileName = files.find((name) => {
+    const match = ENTRY_FILE.exec(name);
+    return match?.[2].toLowerCase() === id.toLowerCase();
+  });
+  if (!fileName) return false;
+  const filePath = path.join(directory, fileName);
+  const info = await lstat(filePath);
+  if (!info.isFile()) return false;
+  await unlink(filePath);
+  return true;
+}

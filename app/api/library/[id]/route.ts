@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { libraryDirectory, readLibraryFile, readLibraryRequestBody, sameOriginRequest, updateLibraryFile, validateLibraryContent } from "../../../utils/sharedLibrary";
+import { deleteLibraryFile, libraryDirectory, readLibraryFile, readLibraryRequestBody, sameOriginRequest, updateLibraryFile, validateLibraryContent } from "../../../utils/sharedLibrary";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,5 +48,19 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     const message = error instanceof Error ? error.message : "Could not update this project.";
     const status = message.includes("too large") || message.includes("oversized") || message.includes("empty") ? 413 : 400;
     return NextResponse.json({ error: message }, { status });
+  }
+}
+
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!sameOriginRequest(request)) {
+    return NextResponse.json({ error: "Only requests from this app are accepted." }, { status: 403 });
+  }
+  try {
+    const { id } = await context.params;
+    const deleted = await deleteLibraryFile(libraryDirectory(), id);
+    if (!deleted) return NextResponse.json({ error: "File not found." }, { status: 404 });
+    return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ error: "Could not delete this file." }, { status: 500 });
   }
 }

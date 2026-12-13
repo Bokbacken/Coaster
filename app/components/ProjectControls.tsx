@@ -154,6 +154,23 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, projectNa
     }
   }
 
+  async function deleteShared(id: string, name: string) {
+    if (!window.confirm(`Delete “${name}” from the shared library? This cannot be undone.`)) return;
+    setWorking(true);
+    try {
+      const response = await fetch(`/api/library/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not delete this file.");
+      if (sharedProjectId === id) onIdentityChange(projectName, null);
+      setMessage(`Deleted “${name}” from the shared library.`);
+      await refreshLibrary();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not delete this file.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
   return (
     <section className="control-section project-controls" aria-label="Project files">
       <h3>Project</h3>
@@ -175,9 +192,12 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, projectNa
         {library.map((entry) => (
           <li key={entry.id}>
             <span>{entry.name}.{entry.kind === "project" ? "json" : "3mf"} <small>{(entry.size / 1024).toFixed(0)} KB</small></span>
-            {entry.kind === "project"
-              ? <button type="button" disabled={disabled || working} onClick={() => void openShared(entry.id)}>Open</button>
-              : <a href={`/api/library/${encodeURIComponent(entry.id)}`}>Download</a>}
+            <div className="library-actions">
+              {entry.kind === "project"
+                ? <button type="button" disabled={disabled || working} onClick={() => void openShared(entry.id)}>Open</button>
+                : <a href={`/api/library/${encodeURIComponent(entry.id)}`}>Download</a>}
+              <button type="button" disabled={working} onClick={() => void deleteShared(entry.id, `${entry.name}.${entry.kind === "project" ? "json" : "3mf"}`)}>Delete</button>
+            </div>
           </li>
         ))}
       </ul>}

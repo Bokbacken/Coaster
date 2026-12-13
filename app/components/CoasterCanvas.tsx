@@ -92,6 +92,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     moveSelection: (direction) => controllerRef.current?.moveSelection(direction),
     transformSelection: (transform) => controllerRef.current?.transformSelection(transform),
     alignSelection: (alignment, target) => controllerRef.current?.alignSelection(alignment, target),
+    distributeSelection: (axis) => controllerRef.current?.distributeSelection(axis),
     groupSelection: () => controllerRef.current?.groupSelection(),
     ungroupSelection: () => controllerRef.current?.ungroupSelection(),
     getProjectCanvas: () => {
@@ -858,6 +859,38 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.requestRenderAll();
         commit(`Align selection ${alignment}`);
       };
+      const distributeSelection: CanvasHandle["distributeSelection"] = (axis) => {
+        if (locked || drawing || propsRef.current.disabled) return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
+        if (selected.length < 3) return;
+        const horizontal = axis === "horizontal";
+        const ordered = selected.map((object) => ({
+          object,
+          bounds: object.getBoundingRect(),
+        })).sort((a, b) => horizontal
+          ? a.bounds.left - b.bounds.left
+          : a.bounds.top - b.bounds.top);
+        const start = horizontal ? ordered[0].bounds.left : ordered[0].bounds.top;
+        const endBounds = ordered[ordered.length - 1].bounds;
+        const end = horizontal ? endBounds.left + endBounds.width : endBounds.top + endBounds.height;
+        const totalSize = ordered.reduce((sum, item) => sum + (horizontal ? item.bounds.width : item.bounds.height), 0);
+        const gap = (end - start - totalSize) / (ordered.length - 1);
+        if (gap < 0) return;
+        c.discardActiveObject();
+        let cursor = start;
+        ordered.forEach(({ object, bounds }, index) => {
+          const position = horizontal ? bounds.left : bounds.top;
+          if (index > 0 && index < ordered.length - 1) {
+            const delta = cursor - position;
+            object.set(horizontal ? { left: object.left + delta } : { top: object.top + delta });
+            object.setCoords();
+          }
+          cursor += (horizontal ? bounds.width : bounds.height) + gap;
+        });
+        c.setActiveObject(selected.length === 1 ? selected[0] : new fabric.ActiveSelection(selected, { canvas: c }));
+        c.requestRenderAll();
+        commit(`Distribute selection ${axis}`);
+      };
       const groupSelection = () => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
@@ -1435,7 +1468,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         undo: () => { void restore(-1); },
         redo: () => { void restore(1); },
         clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection,
-        alignSelection, groupSelection, ungroupSelection, transformSelection, configure, finishSpline,
+        alignSelection, distributeSelection, groupSelection, ungroupSelection, transformSelection, configure, finishSpline,
         getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };
       configure();

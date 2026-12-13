@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import JSZip from "jszip";
 import { defaults } from "../app/utils/types.ts";
 import {
+  deleteLibraryFile,
   listLibraryFiles,
   normalizeLibraryName,
   readLibraryFile,
@@ -74,6 +75,23 @@ test("stores, lists and reads library files without allowing path traversal", as
     assert.equal(await readLibraryFile(directory, "../../etc/passwd"), null);
     assert.equal(await readLibraryFile(directory, "00000000-0000-0000-0000-000000000000"), null);
     assert.equal(savedModel.kind, "3mf");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("deletes only the requested regular shared-library file", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "coaster-library-delete-"));
+  try {
+    const saved = await saveLibraryFile(directory, "Delete me", "project", projectBytes);
+    const aliasId = randomUUID();
+    await symlink(path.join(directory, `${saved.name}--${saved.id}.json`),
+      path.join(directory, `${saved.name}--${aliasId}.json`));
+    assert.equal(await deleteLibraryFile(directory, aliasId), false);
+    assert.equal(await deleteLibraryFile(directory, "../../etc/passwd"), false);
+    assert.equal(await deleteLibraryFile(directory, saved.id), true);
+    assert.equal(await deleteLibraryFile(directory, saved.id), false);
+    assert.equal((await listLibraryFiles(directory)).length, 0);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
