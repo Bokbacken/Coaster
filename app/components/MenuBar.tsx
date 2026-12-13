@@ -94,23 +94,36 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
         <div className="menu-popover arrange-menu-popover">
           <div className="arrange-controls" role="group" aria-label="Arrange selected objects">
             <label>Rotate° <input aria-label="Rotation step in degrees" type="number" min="1" max="90" value={rotationStep} onChange={(event) => onRotationStepChange(Math.max(1, Math.min(90, Number(event.target.value) || 1)))} /></label>
-            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: -rotationStep })} title="Rotate selection counterclockwise">↶ Rotate</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: rotationStep })} title="Rotate selection clockwise">↷ Rotate</button>
+            <div className="arrange-pair">
+              <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: -rotationStep })} title="Rotate selection counterclockwise">↶ Rotate</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ rotation: rotationStep })} title="Rotate selection clockwise">↷ Rotate</button>
+            </div>
             <label>Skew° <input aria-label="Skew step in degrees" type="number" min="1" max="15" value={skewStep} onChange={(event) => onSkewStepChange(Math.max(1, Math.min(15, Number(event.target.value) || 1)))} /></label>
-            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewX: -skewStep })} title="Skew selection horizontally">Skew X−</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewX: skewStep })} title="Skew selection horizontally">Skew X+</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewY: -skewStep })} title="Skew selection vertically">Skew Y−</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewY: skewStep })} title="Skew selection vertically">Skew Y+</button>
+            <div className="arrange-pair">
+              <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewX: -skewStep })} title="Skew selection horizontally">Skew X−</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewX: skewStep })} title="Skew selection horizontally">Skew X+</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewY: -skewStep })} title="Skew selection vertically">Skew Y−</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount === 0} onClick={() => selectionCanvas.current?.transformSelection({ skewY: skewStep })} title="Skew selection vertically">Skew Y+</button>
+            </div>
             <label>Align to <select aria-label="Alignment target" value={alignmentTarget} onChange={(event) => onAlignmentTargetChange(event.target.value as "selection" | "plate")}><option value="selection">Selection</option><option value="plate">Coaster</option></select></label>
-            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("left", alignmentTarget)}>Align left</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("hcenter", alignmentTarget)}>Center H</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("right", alignmentTarget)}>Align right</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("top", alignmentTarget)}>Align top</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("vcenter", alignmentTarget)}>Center V</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("bottom", alignmentTarget)}>Align bottom</button>
+            <div className="arrange-alignment" role="group" aria-label="Horizontal alignment">
+              <span>Horizontal:</span>
+              <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("left", alignmentTarget)}>Left</button>
+              <button type="button" aria-label="Center horizontally" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("hcenter", alignmentTarget)}>Center</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("right", alignmentTarget)}>Right</button>
+            </div>
+            <div className="arrange-alignment" role="group" aria-label="Vertical alignment">
+              <span>Vertical:</span>
+              <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("top", alignmentTarget)}>Top</button>
+              <button type="button" aria-label="Center vertically" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("vcenter", alignmentTarget)}>Center</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("bottom", alignmentTarget)}>Bottom</button>
+            </div>
             <button type="button" disabled={arrangeDisabled || selectionCount < (alignmentTarget === "plate" ? 1 : 2)} onClick={() => selectionCanvas.current?.alignSelection("geometric", alignmentTarget)}>Geometric center</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < 3} onClick={() => selectionCanvas.current?.distributeSelection("horizontal")} title="Space objects evenly horizontally">Distribute H</button>
-            <button type="button" disabled={arrangeDisabled || selectionCount < 3} onClick={() => selectionCanvas.current?.distributeSelection("vertical")} title="Space objects evenly vertically">Distribute V</button>
+            <div className="arrange-distribute" role="group" aria-label="Distribute objects">
+              <span>Distribute:</span>
+              <button type="button" disabled={arrangeDisabled || selectionCount < 3} onClick={() => selectionCanvas.current?.distributeSelection("horizontal")} title="Space objects evenly horizontally">Horizontal</button>
+              <button type="button" disabled={arrangeDisabled || selectionCount < 3} onClick={() => selectionCanvas.current?.distributeSelection("vertical")} title="Space objects evenly vertically">Vertical</button>
+            </div>
           </div>
         </div>
       </details>
