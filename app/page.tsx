@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ColorPicker from "./components/ColorPicker";
 import MenuBar from "./components/MenuBar";
 import ToolBar from "./components/ToolBar";
@@ -11,6 +11,8 @@ import { bambuColors } from "./utils/colors";
 import { minimumStampSize, stampGraphics, stampIds } from "./utils/stamps";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./utils/canvasSize";
 import { physicalScale } from "./utils/geometry";
+import { clearRecoverySession, readRecoverySession, writeRecoverySession } from "./utils/sessionRecovery";
+import { parseProject } from "./utils/project";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -51,15 +53,22 @@ export default function Home() {
   const [imageSelections, setImageSelections] = useState<[ImageSelection | null, ImageSelection | null]>([null, null]);
   const [side, setSide] = useState<0 | 1>(0);
   const [hasBack, setHasBack] = useState(false);
+  const [projectName, setProjectName] = useState("Untitled coaster");
+  const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [canvasBusy, setCanvasBusy] = useState(false);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const dirtySession = useRef(false);
+  const restoringSession = useRef(false);
   const [amsCount, setAmsCount] = useState(3);
   const colorLimit = Math.max(1, 4 * amsCount);
   const [filamentPalette, setFilamentPalette] = useState<readonly { name: string; hex: string; loaded?: boolean }[]>(bambuColors);
   const frontCanvas = useRef<CanvasHandle>(null);
   const backCanvas = useRef<CanvasHandle>(null);
   const canvas = side === 0 ? frontCanvas : backCanvas;
-  const snapshot = snapshots[0] ? { ...snapshots[0], ...(hasBack && snapshots[1] ? { back: snapshots[1] } : {}) } : null;
+  const snapshot = snapshots[0] ? { ...snapshots[0], ...(params.doubleSided && params.sameDesignBothSides
+    ? { back: snapshots[0] } : hasBack && snapshots[1] ? { back: snapshots[1] } : {}) } : null;
   const history = histories[side];
   const designColors = usedColors(params.supportColor, [...(snapshot?.colors ?? []), ...(params.doubleSided && snapshot?.back ? snapshot.back.colors : [])],
     params.doubleSided ? [params.coreColor] : []);
@@ -94,6 +103,64 @@ export default function Home() {
     }
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const recovery = await readRecoverySession();
+        if (!active) return;
+        if (recovery) {
+          let valid = false;
+          try { parseProject(recovery.project); valid = true; } catch { await clearRecoverySession(); }
+          if (valid && window.confirm(`Restore the autosaved session from ${new Date(recovery.savedAt).toLocaleString()}?`)) {
+            restoringSession.current = true;
+            const project = parseProject(recovery.project);
+            for (let attempt = 0; attempt < 100 && (!frontCanvas.current || !backCanvas.current); attempt++) {
+              await new Promise((resolve) => window.setTimeout(resolve, 50));
+            }
+            if (!frontCanvas.current || !backCanvas.current) throw new Error("The editor did not become ready in time.");
+            await backCanvas.current.loadProjectCanvas(project.backCanvas ?? { objects: [] });
+            await frontCanvas.current.loadProjectCanvas(project.canvas);
+            setParams(project.params);
+            setHasBack(project.backCanvas !== undefined);
+            setProjectName(recovery.projectName);
+            setSharedProjectId(recovery.sharedProjectId);
+            setSide(0);
+            dirtySession.current = true;
+            setRecoveryMessage(`Restored session from ${new Date(recovery.savedAt).toLocaleString()}.`);
+          } else if (valid) {
+            await clearRecoverySession();
+          }
+        }
+      } catch {
+        setRecoveryMessage("Autosaved session could not be restored.");
+      } finally {
+        restoringSession.current = false;
+        if (active) setRecoveryReady(true);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!recoveryReady || !dirtySession.current || restoringSession.current || !snapshots[0]) return;
+    const timer = window.setTimeout(() => {
+      try {
+        if (!frontCanvas.current || !backCanvas.current || canvasBusy) return;
+        const project = JSON.stringify({ version: 1, params, colorLimit,
+          canvas: frontCanvas.current.getProjectCanvas(),
+          ...(hasBack ? { backCanvas: backCanvas.current.getProjectCanvas() } : {}) });
+        parseProject(project);
+        void writeRecoverySession(project, projectName, sharedProjectId)
+          .then(() => setRecoveryMessage("Autosaved"))
+          .catch(() => setRecoveryMessage("Autosave is unavailable in this browser."));
+      } catch {
+        setRecoveryMessage("This design could not be autosaved.");
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [recoveryReady, params, colorLimit, hasBack, snapshots, canvasBusy, projectName, sharedProjectId]);
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -105,6 +172,8 @@ export default function Home() {
         canvas={frontCanvas}
         backCanvas={backCanvas}
         hasBack={hasBack}
+        projectName={projectName}
+        sharedProjectId={sharedProjectId}
         params={params}
         colorLimit={colorLimit}
         amsCount={amsCount}
@@ -118,15 +187,19 @@ export default function Home() {
           if (!canvas.current) throw new Error("The editor is not ready yet.");
           canvas.current.recolorImportedImage(token, source, target);
         }}
-        onParamsChange={(next) => { setParams(next); if (!next.doubleSided) setSide(0); }}
+        onParamsChange={(next) => { dirtySession.current = true; setParams(next); if (!next.doubleSided) setSide(0); }}
         onBusyChange={setBusy}
         onAmsCountChange={setAmsCount}
-        onOpen={(loadedParams, _colorLimit, loadedHasBack) => {
+        onOpen={(loadedParams, _colorLimit, loadedHasBack, loadedName, sharedId) => {
           setParams(loadedParams);
           setHasBack(loadedHasBack);
+          setProjectName(loadedName);
+          setSharedProjectId(sharedId);
           setSide(0);
           setTool("select");
+          dirtySession.current = true;
         }}
+        onProjectIdentityChange={(name, sharedId) => { setProjectName(name); setSharedProjectId(sharedId); }}
         onImport={async (image, colors, throughColor) => {
           if (!canvas.current) throw new Error("The editor is not ready yet.");
           await canvas.current.addImportedImage(image, colors, throughColor);
@@ -226,7 +299,7 @@ export default function Home() {
           <div className="canvas-heading">
             <div className="canvas-actions" role="group" aria-label="Drawing side">
               <button type="button" disabled={busy || canvasBusy} aria-pressed={side === 0} onClick={() => setSide(0)}>Front</button>
-              <button type="button" disabled={busy || canvasBusy || !params.doubleSided} aria-pressed={side === 1} onClick={() => { setHasBack(true); setSide(1); }}>Back</button>
+              <button type="button" disabled={busy || canvasBusy || !params.doubleSided || params.sameDesignBothSides} aria-pressed={side === 1} title={params.sameDesignBothSides ? "The front design is used on both sides." : undefined} onClick={() => { setHasBack(true); setSide(1); }}>Back</button>
             </div>
             <div className="canvas-actions" role="group" aria-label="Canvas actions">
               <button type="button" disabled={!history[0] || busy || canvasBusy} onClick={() => canvas.current?.undo()} title="Undo (Z)" aria-label="Undo">↶ <span>Undo</span> <kbd>Z</kbd></button>
@@ -251,7 +324,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value])} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushSize} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>
@@ -259,7 +332,7 @@ export default function Home() {
         </section>
 
       </main>
-      <footer className="status-bar" aria-live="polite"><span>Zoom 100% <span className="status-divider">|</span> {snapshots[side]?.objectCount ?? 0} objects <span className="status-divider">|</span> Last: {snapshots[side]?.lastAction ?? "Fresh canvas"}</span><span>DESIGNED TO BE HELD.</span></footer>
+      <footer className="status-bar" aria-live="polite"><span>Zoom 100% <span className="status-divider">|</span> {snapshots[side]?.objectCount ?? 0} objects <span className="status-divider">|</span> Last: {snapshots[side]?.lastAction ?? "Fresh canvas"}{recoveryMessage && <> <span className="status-divider">|</span> {recoveryMessage}</>}</span><span>DESIGNED TO BE HELD.</span></footer>
     </div>
   );
 }

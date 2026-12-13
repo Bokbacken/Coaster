@@ -51,6 +51,32 @@ export function normalizeLibraryName(input: string) {
   return normalized || "coaster";
 }
 
+export async function readLibraryRequestBody(request: Request, limit: number) {
+  const declaredLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > limit) throw new Error("File is too large.");
+  if (!request.body) throw new Error("No file was received.");
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error("File is too large.");
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 async function readZipText(file: JSZip.JSZipObject, limit: number) {
   const stream = file.nodeStream("nodebuffer") as Readable;
   const buffer = await new Promise<Buffer>((resolve, reject) => {
@@ -156,6 +182,45 @@ export async function saveLibraryFile(
   }
   const info = await lstat(filePath);
   return { id, name: normalizeLibraryName(name), kind, size: info.size, modifiedAt: info.mtime.toISOString() };
+}
+
+export async function updateLibraryFile(
+  directory: string,
+  id: string,
+  kind: LibraryKind,
+  bytes: Uint8Array,
+): Promise<LibraryEntry | null> {
+  if (!UUID.test(id)) return null;
+  await mkdir(directory, { recursive: true });
+  const files = await readdir(directory);
+  const oldName = files.find((fileName) => {
+    const match = ENTRY_FILE.exec(fileName);
+    return match?.[2].toLowerCase() === id.toLowerCase() && match[3].toLowerCase() === kind;
+  });
+  if (!oldName) return null;
+  const oldPath = path.join(directory, oldName);
+  const oldInfo = await lstat(oldPath);
+  if (!oldInfo.isFile()) return null;
+  const filePath = oldPath;
+  const safeName = oldName.slice(0, oldName.lastIndexOf("--"));
+  const temporaryPath = path.join(directory, `.${randomUUID()}.tmp`);
+  const handle = await open(temporaryPath, "wx", 0o600);
+  try {
+    await handle.writeFile(bytes);
+  } catch (error) {
+    await handle.close();
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+  await handle.close();
+  try {
+    await rename(temporaryPath, filePath);
+  } catch (error) {
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+  const info = await lstat(filePath);
+  return { id: id.toLowerCase(), name: safeName, kind, size: info.size, modifiedAt: info.mtime.toISOString() };
 }
 
 export async function listLibraryFiles(directory: string): Promise<LibraryEntry[]> {

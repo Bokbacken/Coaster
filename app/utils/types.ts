@@ -17,6 +17,7 @@ export interface CoasterParams {
   colorDepth: number;
   layerHeight: number;
   doubleSided: boolean;
+  sameDesignBothSides: boolean;
   mirrorImage: boolean;
   supportColor: string;
   coreColor: string;
@@ -39,6 +40,7 @@ export const defaults: CoasterParams = {
   colorDepth: 0.6,
   layerHeight: 0.2,
   doubleSided: false,
+  sameDesignBothSides: false,
   mirrorImage: false,
   supportColor: "#202020",
   coreColor: "#202020",

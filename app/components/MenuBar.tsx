@@ -14,6 +14,8 @@ type Props = {
   canvas: RefObject<CanvasHandle | null>;
   backCanvas: RefObject<CanvasHandle | null>;
   hasBack: boolean;
+  projectName: string;
+  sharedProjectId: string | null;
   params: CoasterParams;
   colorLimit: number;
   amsCount: number;
@@ -24,7 +26,8 @@ type Props = {
   palette: readonly { name: string; hex: string; loaded?: boolean }[];
   imageSelection: ImageSelection | null;
   onRecolorImage: (token: number, source: string, target: string) => void;
-  onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean) => void;
+  onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean, name: string, sharedId: string | null) => void;
+  onProjectIdentityChange: (name: string, sharedId: string | null) => void;
   onParamsChange: (params: CoasterParams) => void;
   onBusyChange: (busy: boolean) => void;
   onImport: (image: HTMLCanvasElement, colors: string[], throughColor?: boolean) => Promise<void>;
@@ -32,7 +35,7 @@ type Props = {
   onAmsCountChange: (count: number) => void;
 };
 
-export default function MenuBar({ canvas, backCanvas, hasBack, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
+export default function MenuBar({ canvas, backCanvas, hasBack, projectName, sharedProjectId, params, colorLimit, amsCount, disabled, canvasBusy, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -40,7 +43,7 @@ export default function MenuBar({ canvas, backCanvas, hasBack, params, colorLimi
         <div className="menu-popover file-menu-popover">
           <details>
             <summary>Projects and shared library</summary>
-            <ProjectControls canvas={canvas} backCanvas={backCanvas} hasBack={hasBack} params={params} colorLimit={colorLimit} disabled={disabled} onOpen={onOpen} />
+            <ProjectControls canvas={canvas} backCanvas={backCanvas} hasBack={hasBack} projectName={projectName} sharedProjectId={sharedProjectId} params={params} colorLimit={colorLimit} disabled={disabled} onOpen={onOpen} onIdentityChange={onProjectIdentityChange} />
           </details>
           <details>
             <summary>Preview and export</summary>

@@ -50,6 +50,7 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
     if (colorDepth > (totalThickness - 2 * layerHeight) / 2 + 1e-6) {
       errors.push("Double-sided color leaves too little core: keep at least two base layers.");
     }
+    if (params.sameDesignBothSides && !params.doubleSided) errors.push("Matching front and back artwork requires double-sided printing.");
   } else if (colorDepth > totalThickness - layerHeight + 1e-6) {
     errors.push("Color depth must leave at least one base layer.");
   }

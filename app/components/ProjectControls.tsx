@@ -9,13 +9,16 @@ type Props = {
   canvas: RefObject<CanvasHandle | null>;
   backCanvas: RefObject<CanvasHandle | null>;
   hasBack: boolean;
+  projectName: string;
+  sharedProjectId: string | null;
   params: CoasterParams;
   colorLimit: number;
   disabled: boolean;
-  onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean) => void;
+  onOpen: (params: CoasterParams, colorLimit: number, hasBack: boolean, name: string, sharedId: string | null) => void;
+  onIdentityChange: (name: string, sharedId: string | null) => void;
 };
 
-export default function ProjectControls({ canvas, backCanvas, hasBack, params, colorLimit, disabled, onOpen }: Props) {
+export default function ProjectControls({ canvas, backCanvas, hasBack, projectName, sharedProjectId, params, colorLimit, disabled, onOpen, onIdentityChange }: Props) {
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const [library, setLibrary] = useState<{ id: string; name: string; kind: "project" | "3mf"; size: number }[]>([]);
@@ -64,7 +67,7 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, params, c
       const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `coaster-project-${Date.now()}.json`;
+      link.download = `${safeFilename(projectName)}.json`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -78,17 +81,19 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, params, c
   async function saveToLibrary() {
     try {
       const text = projectText();
-      const suggested = `coaster-${new Date().toISOString().slice(0, 10)}`;
-      const name = window.prompt("Name this shared project:", suggested);
+      const name = sharedProjectId ? projectName : window.prompt("Name this shared project:", projectName);
       if (!name?.trim()) return;
       setWorking(true);
-      const response = await fetch(`/api/library?kind=project&name=${encodeURIComponent(name)}`, {
-        method: "POST",
+      const response = await fetch(sharedProjectId
+        ? `/api/library/${encodeURIComponent(sharedProjectId)}?kind=project&name=${encodeURIComponent(name)}`
+        : `/api/library?kind=project&name=${encodeURIComponent(name)}`, {
+        method: sharedProjectId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: text,
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Could not save this project.");
+      onIdentityChange(result.name, result.id);
       setMessage(`Saved “${result.name}” to the shared library.`);
       await refreshLibrary();
     } catch (error) {
@@ -117,7 +122,7 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, params, c
       await backCanvas.current.loadProjectCanvas(project.backCanvas ?? { objects: [] });
       try { await canvas.current.loadProjectCanvas(project.canvas); }
       catch (error) { await backCanvas.current.loadProjectCanvas(previousBack); throw error; }
-      onOpen(project.params, project.colorLimit, project.backCanvas !== undefined);
+      onOpen(project.params, project.colorLimit, project.backCanvas !== undefined, file.name.replace(/\.json$/i, ""), null);
       setMessage("Project opened.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open this project.");
@@ -139,7 +144,8 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, params, c
       await backCanvas.current.loadProjectCanvas(project.backCanvas ?? { objects: [] });
       try { await canvas.current.loadProjectCanvas(project.canvas); }
       catch (error) { await backCanvas.current.loadProjectCanvas(previousBack); throw error; }
-      onOpen(project.params, project.colorLimit, project.backCanvas !== undefined);
+      const entry = library.find((item) => item.id === id);
+      onOpen(project.params, project.colorLimit, project.backCanvas !== undefined, entry?.name ?? "coaster", id);
       setMessage("Shared project opened.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open this shared project.");
@@ -178,4 +184,9 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, params, c
       <p role="status">{message}</p>
     </section>
   );
+}
+
+function safeFilename(name: string) {
+  const safe = name.normalize("NFKC").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim().replace(/[. ]+$/g, "");
+  return (safe || "coaster").slice(0, 100);
 }
