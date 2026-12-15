@@ -115,6 +115,24 @@ test("updates a shared project in place without creating duplicate filenames", a
   }
 });
 
+test("saving a shared project under a different name creates a separate library entry", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "coaster-library-save-as-"));
+  try {
+    const original = await saveLibraryFile(directory, "My design", "project", projectBytes);
+    const copyBytes = new TextEncoder().encode(JSON.stringify({
+      version: 1, params: { ...defaults, diameter: 110 }, colorLimit: 12, canvas: { objects: [] },
+    }));
+    const copy = await saveLibraryFile(directory, "My design copy", "project", copyBytes);
+    assert.notEqual(copy.id, original.id);
+    assert.equal(copy.name, "My-design-copy");
+    assert.deepEqual((await listLibraryFiles(directory)).map(({ id }) => id).sort(), [original.id, copy.id].sort());
+    assert.deepEqual(Buffer.from((await readLibraryFile(directory, original.id))?.bytes ?? []), Buffer.from(projectBytes));
+    assert.deepEqual(Buffer.from((await readLibraryFile(directory, copy.id))?.bytes ?? []), Buffer.from(copyBytes));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("accepts only same-host browser writes to the shared catalog", () => {
   assert.equal(sameOriginRequest(new Request("http://coaster.local/api/library", {
     method: "POST",

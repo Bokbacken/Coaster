@@ -81,13 +81,14 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, projectNa
   async function saveToLibrary() {
     try {
       const text = projectText();
-      const name = sharedProjectId ? projectName : window.prompt("Name this shared project:", projectName);
+      const name = window.prompt("Name this shared project:", projectName);
       if (!name?.trim()) return;
+      const updateExisting = !!sharedProjectId && name.trim() === projectName;
       setWorking(true);
-      const response = await fetch(sharedProjectId
+      const response = await fetch(updateExisting
         ? `/api/library/${encodeURIComponent(sharedProjectId)}?kind=project&name=${encodeURIComponent(name)}`
         : `/api/library?kind=project&name=${encodeURIComponent(name)}`, {
-        method: sharedProjectId ? "PUT" : "POST",
+        method: updateExisting ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: text,
       });
@@ -174,10 +175,10 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, projectNa
   return (
     <section className="control-section project-controls" aria-label="Project files">
       <h3>Project</h3>
-      <p>Save an editable project locally or in the shared library.</p>
+      <p>Save an editable project locally or in the shared library. Saving with the current name updates it; another name creates a separate copy.</p>
       <div>
         <button type="button" disabled={disabled || working} onClick={save}>Save project</button>
-        <button type="button" disabled={disabled || working} onClick={() => void saveToLibrary()}>Save to shared library</button>
+        <button type="button" disabled={disabled || working} onClick={() => void saveToLibrary()}>Save to shared library as…</button>
         <label className={disabled || working ? "disabled" : ""}>Open project
           <input className="sr-only" type="file" accept=".json,application/json" disabled={disabled || working} onChange={(event) => {
             const file = event.currentTarget.files?.[0];
