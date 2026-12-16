@@ -51,9 +51,10 @@ export default function Home() {
   const [textShadowOffsetMm, setTextShadowOffsetMm] = useState(1);
   const [soundTrackWidthMm, setSoundTrackWidthMm] = useState(7.5);
   const [soundTrackHeightMm, setSoundTrackHeightMm] = useState(0.6);
+  const [soundTrackSpacingMm, setSoundTrackSpacingMm] = useState(0.6);
   const [soundTrackColor, setSoundTrackColor] = useState("#DC2626");
-  const [soundTrackNotesText, setSoundTrackNotesText] = useState(DEFAULT_SOUND_TRACK_NOTES.map(({ name, lengthMm, spacingMm }) =>
-    `${name}, ${lengthMm}, ${spacingMm}`).join("\n"));
+  const [soundTrackNotesText, setSoundTrackNotesText] = useState(DEFAULT_SOUND_TRACK_NOTES.map(({ name, lengthMm }) =>
+    `${name}, ${lengthMm}, 0.6`).join("\n"));
   const [soundTrackSelected, setSoundTrackSelected] = useState(false);
   const [splineSelection, setSplineSelection] = useState<{ points: [number, number][]; mmPerPixel: number } | null>(null);
   const [objectStyleSelection, setObjectStyleSelection] = useState<{ color: string; widthPx: number; opacity: number; type: string } | null>(null);
@@ -129,9 +130,14 @@ export default function Home() {
     if (!settings) return;
     setSoundTrackWidthMm(settings.widthMm);
     setSoundTrackHeightMm(settings.ridgeHeightMm);
+    setSoundTrackSpacingMm(settings.notes.reduce((sum, note) => sum + note.spacingMm, 0) / settings.notes.length || 0.6);
     setSoundTrackColor(settings.color);
     setColor(settings.color);
     setSoundTrackNotesText(settings.notes.map(({ name, lengthMm, spacingMm }) => `${name}, ${lengthMm}, ${spacingMm}`).join("\n"));
+  }, []);
+  const handleObjectStyleSelectionChange = useCallback((selection: { color: string; widthPx: number; opacity: number; type: string } | null) => {
+    setObjectStyleSelection(selection);
+    if (selection) setColor(selection.color);
   }, []);
   const applySoundTrackSettings = useCallback((next: Partial<{ widthMm: number; ridgeHeightMm: number; color: string; notesText: string }>) => {
     const widthMm = next.widthMm ?? soundTrackWidthMm;
@@ -327,11 +333,30 @@ export default function Home() {
         <input id="sound-track-width" type="number" min={1} max={30} step={0.5} value={soundTrackWidthMm} onChange={(event) => { const value = event.target.valueAsNumber; setSoundTrackWidthMm(value); applySoundTrackSettings({ widthMm: value }); }} /><span>mm</span>
         <label htmlFor="sound-track-height">Ridge height</label>
         <input id="sound-track-height" type="number" min={0.2} max={1} step={0.1} value={soundTrackHeightMm} onChange={(event) => { const value = event.target.valueAsNumber; setSoundTrackHeightMm(value); applySoundTrackSettings({ ridgeHeightMm: value }); }} /><span>mm</span>
+        <label htmlFor="sound-track-spacing">Ridge spacing</label>
+        <input id="sound-track-spacing" type="number" min={0.3} max={5} step={0.1} value={soundTrackSpacingMm} onChange={(event) => {
+          const value = event.target.valueAsNumber;
+          setSoundTrackSpacingMm(value);
+          if (!Number.isFinite(value) || value < 0.3 || value > 5) return;
+          try {
+            const notes = parseSoundTrackNotes(soundTrackNotesText).map((note) => ({ ...note, spacingMm: value }));
+            const notesText = notes.map(({ name, lengthMm, spacingMm }) => `${name}, ${lengthMm}, ${spacingMm}`).join("\n");
+            setSoundTrackNotesText(notesText);
+            applySoundTrackSettings({ notesText });
+          } catch { /* Leave invalid note rows unchanged. */ }
+        }} /><span>mm</span>
         <label htmlFor="sound-track-color">Track color</label>
         <input id="sound-track-color" type="color" value={soundTrackSelected ? soundTrackColor : color} onChange={(event) => { setSoundTrackColor(event.target.value); setColor(event.target.value); applySoundTrackSettings({ color: event.target.value }); }} />
         <label htmlFor="sound-track-notes">Notes (name, length mm, spacing mm)</label>
-        <textarea id="sound-track-notes" rows={4} value={soundTrackNotesText} onChange={(event) => { setSoundTrackNotesText(event.target.value); applySoundTrackSettings({ notesText: event.target.value }); }} />
-        <span className="text-help">{soundTrackSelected ? "Editing the selected sound track. Invalid note rows stay in the editor until corrected." : "Click to place; select to move, resize or rotate. Sound is a prototype—print and test it before tuning pitches."}</span>
+        <textarea id="sound-track-notes" rows={4} value={soundTrackNotesText} onChange={(event) => {
+          setSoundTrackNotesText(event.target.value);
+          try {
+            const notes = parseSoundTrackNotes(event.target.value);
+            setSoundTrackSpacingMm(notes.reduce((sum, note) => sum + note.spacingMm, 0) / notes.length);
+          } catch { /* Keep the last valid spacing while the rows are edited. */ }
+          applySoundTrackSettings({ notesText: event.target.value });
+        }} />
+        <span className="text-help">{soundTrackSelected ? "Editing the selected sound track. Spacing shows the average; changing it applies one spacing to every note." : "Click to place; select to move, resize or rotate. Changing spacing applies it to every note."}</span>
       </fieldset>
 
       <main className="workspace">
@@ -432,7 +457,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textCircleMode={textCircleMode} textCircleRadiusMm={textCircleRadiusMm} textCircleAngle={textCircleAngle} textCircleClockwise={textCircleClockwise} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} soundTrackSettings={{ widthMm: soundTrackWidthMm, ridgeHeightMm: soundTrackHeightMm, notesText: soundTrackNotesText }} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={side === index ? handleDrawingShapeSelectionChange : undefined} onSoundTrackSelectionChange={side === index ? handleSoundTrackSelectionChange : undefined} onSplineSelectionChange={side === index ? setSplineSelection : undefined} onObjectStyleSelectionChange={side === index ? setObjectStyleSelection : undefined} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup && old[index].positionLocked === value.positionLocked ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textCircleMode={textCircleMode} textCircleRadiusMm={textCircleRadiusMm} textCircleAngle={textCircleAngle} textCircleClockwise={textCircleClockwise} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} soundTrackSettings={{ widthMm: soundTrackWidthMm, ridgeHeightMm: soundTrackHeightMm, notesText: soundTrackNotesText }} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={side === index ? handleDrawingShapeSelectionChange : undefined} onSoundTrackSelectionChange={side === index ? handleSoundTrackSelectionChange : undefined} onSplineSelectionChange={side === index ? setSplineSelection : undefined} onObjectStyleSelectionChange={side === index ? handleObjectStyleSelectionChange : undefined} onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup && old[index].positionLocked === value.positionLocked ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

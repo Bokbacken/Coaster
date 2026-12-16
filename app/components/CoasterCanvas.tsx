@@ -883,7 +883,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (locked || drawing || disposed || propsRef.current.disabled || propsRef.current.active === false ||
             propsRef.current.tool !== "select") return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport) as ColoredObject[];
-        if (!selected.length || selected.some((object) => object.editableText || object.editableDrawingShape || object.soundTrack || positionLocked(object))) return;
+        if (!selected.length || selected.some((object) => object.editableText || object.soundTrack || positionLocked(object))) return;
         const color = settings.color === undefined ? undefined : normalizeHex(settings.color);
         if (settings.color !== undefined && !color) throw new Error("Choose a valid six-digit color.");
         if (settings.widthPx !== undefined && (!Number.isFinite(settings.widthPx) || settings.widthPx < 0 || settings.widthPx > 120)) {
@@ -905,7 +905,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             if (!context) throw new Error("Canvas is unavailable.");
             context.putImageData(new ImageData(new Uint8ClampedArray(result.data), result.width, result.height), 0, 0);
             object.setElement(replacement, { width: object.width, height: object.height });
-            object.coasterPalette = result.colors;
+            (object as ColoredObject).coasterPalette = result.colors;
             object.set("dirty", true);
           } else {
             if (color) {
@@ -1623,7 +1623,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         commit("Draw pencil stroke");
       };
       const modified = ({ target }: { target: FabricObject }) => {
-        if (!handles.includes(target)) commit("Transform selection");
+        if (!handles.includes(target) && !splineHandles.includes(target)) commit("Transform selection");
       };
       const selectionChanged = () => {
         if (replacingText || replacingShape) return;
@@ -1716,7 +1716,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           selectedSpline = null;
           hideSplineControls();
         }
-        if (selected.length === 1 && active && !active.editableText && !active.editableDrawingShape && !active.soundTrack) {
+        if (selected.length === 1 && active && !active.editableText && !active.soundTrack) {
           const value = active.fill ?? active.stroke;
           propsRef.current.onObjectStyleSelectionChange?.({
             color: normalizeHex(typeof value === "string" ? value : selectedColor()) ?? selectedColor(),
