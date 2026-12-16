@@ -61,7 +61,7 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
           const [a, b, c, d, e, f] = matrix;
           const totalLengthPx = settings.notes.reduce((sum, note) => sum + note.lengthMm, 0) / mmPerPixel;
           const widthPx = settings.widthMm / mmPerPixel;
-          const transform = `matrix(${a} ${b} ${c} ${d} ${e - WORKSPACE_MARGIN} ${f - WORKSPACE_MARGIN})`;
+          const transform = `matrix(${a} ${b} ${c} ${d} ${e} ${f})`;
           const ridgeLines = soundTrackRidgeLines(settings, mmPerPixel);
           const strokeWidth = Math.max(1, Math.min(5, 0.3 / mmPerPixel));
           const ridgePath = ridgeLines.map((x) => `M${x} ${-widthPx / 2}V${widthPx / 2}`).join("");
