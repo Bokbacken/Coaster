@@ -6,7 +6,7 @@ import { drawingShapePoints, physicalScale, polygonCentroid, shapePoints } from 
 import { bambuColors } from "../utils/colors";
 import { cropAlphaBounds, floodFill, mergeFillMask, normalizeHex, rasterPalette, splinePath, type XY } from "../utils/canvasTools";
 import { createStampObject } from "../utils/stamps";
-import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, FontChoice, ObjectClipboard, SelectionCapabilities, Stamp, Tool, WordArtStyle } from "../utils/types";
+import type { CanvasHandle, CoasterParams, DesignSnapshot, DrawingShapeSettings, EditableSplineData, FontChoice, ObjectClipboard, SelectionCapabilities, Stamp, Tool, WordArtStyle } from "../utils/types";
 import { layoutCircleGlyphs, layoutGlyphs, layoutSplineGlyphs, sampleTextSpline, straightTextPoints, textGraphemes, upperEdgePath, type EditableTextData, type EditableTextSettings, type Point } from "../utils/textGeometry";
 import { validateProjectCanvas } from "../utils/project";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE, sceneToWorkspace } from "../utils/canvasSize";
@@ -14,7 +14,7 @@ import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "..
 import { drawingShapeSettings, isEditableDrawingShape, type EditableDrawingShape } from "../utils/drawingShape";
 import { nextPasteOffset, serializeSelection } from "../utils/objectClipboard";
 import type { ImageSelection } from "../utils/types";
-import { parseSoundTrackNotes, type SoundTrackSettings } from "../utils/soundTrack";
+import { isSoundTrackSettings, parseSoundTrackNotes, type SoundTrackSettings } from "../utils/soundTrack";
 
 export interface Props {
   face: 0 | 1;
@@ -52,6 +52,9 @@ export interface Props {
   onPaste: () => void;
   onImageSelectionChange?: (selection: ImageSelection | null) => void;
   onDrawingShapeSelectionChange?: (selection: { settings: DrawingShapeSettings; color: string } | null) => void;
+  onSoundTrackSelectionChange?: (settings: SoundTrackSettings | null) => void;
+  onSplineSelectionChange?: (selection: { points: [number, number][]; mmPerPixel: number } | null) => void;
+  onObjectStyleSelectionChange?: (selection: { color: string; widthPx: number; opacity: number; type: string } | null) => void;
   disabled?: boolean;
   active?: boolean;
   onChange: (snapshot: DesignSnapshot) => void;
@@ -60,7 +63,7 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; positionLocked?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; soundTrack?: SoundTrackSettings; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; positionLocked?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; editableSpline?: EditableSplineData; soundTrack?: SoundTrackSettings; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
@@ -290,7 +293,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked", "soundTrack"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "editableSpline", "positionLocked", "soundTrack"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -336,6 +339,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       let replacingText = false;
       let selectedShape: ColoredObject | null = null;
       let replacingShape = false;
+      let selectedSoundTrack: ColoredObject | null = null;
+      let selectedSpline: ColoredObject | null = null;
+      let splineHandles: FabricObject[] = [];
+      let splineGuide: FabricObject | null = null;
       let shapeHydrating: { settings: DrawingShapeSettings; color: string } | null = null;
       let lastShapeProps: { settings: DrawingShapeSettings; color: string } | null = null;
       const readShapeProps = () => ({ settings: propsRef.current.drawingShape, color: selectedColor() });
@@ -367,6 +374,89 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.setActiveObject(replacement);
         replacingShape = false;
         replacement.setCoords();
+      };
+      const createSoundTrackObject = (settings: SoundTrackSettings): ColoredObject => {
+        const mmPerPixel = physicalScale(propsRef.current.params) / SIZE;
+        const trackLengthPx = settings.notes.reduce((sum, note) => sum + note.lengthMm, 0) / mmPerPixel;
+        const trackWidthPx = settings.widthMm / mmPerPixel;
+        const children: FabricObject[] = [new fabric.Rect({
+          left: -trackLengthPx / 2, top: -trackWidthPx / 2,
+          width: trackLengthPx, height: trackWidthPx,
+          fill: settings.color, opacity: 0.16, stroke: settings.color,
+          strokeWidth: 1, strokeDashArray: [4, 3], originX: "left", originY: "top",
+        })];
+        let cursor = -trackLengthPx / 2;
+        for (const note of settings.notes) {
+          const pitchPx = note.spacingMm / mmPerPixel;
+          const sectionPx = note.lengthMm / mmPerPixel;
+          for (let x = cursor + pitchPx * 0.75; x < cursor + sectionPx; x += pitchPx) {
+            children.push(new fabric.Line([x, -trackWidthPx / 2, x, trackWidthPx / 2], {
+              stroke: settings.color, strokeWidth: 1.2,
+              selectable: false, evented: false,
+            }));
+          }
+          cursor += sectionPx;
+        }
+        const group = new fabric.Group(children, { left: 0, top: 0, originX: "center", originY: "center" }) as ColoredObject;
+        group.soundTrack = settings;
+        return group;
+      };
+      const splineScenePoints = (object: ColoredObject): [number, number][] => {
+        const matrix = object.calcTransformMatrix();
+        return (object.editableSpline?.points ?? []).map(([x, y]) => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), matrix);
+          return [point.x, point.y];
+        });
+      };
+      const hideSplineControls = () => {
+        if (splineGuide) c.remove(splineGuide);
+        if (splineHandles.length) c.remove(...splineHandles);
+        splineGuide = null;
+        splineHandles = [];
+      };
+      const showSplineControls = () => {
+        hideSplineControls();
+        if (!selectedSpline?.editableSpline || positionLocked(selectedSpline) || propsRef.current.tool !== "select" || locked) return;
+        const scene = splineScenePoints(selectedSpline);
+        splineGuide = new fabric.Path(splinePath(scene.map(([x, y]) => ({ x, y })),), {
+          fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+          selectable: false, evented: false, excludeFromExport: true,
+        });
+        c.add(splineGuide);
+        splineHandles = scene.map(([x, y]) => new fabric.Circle({
+          left: x, top: y, radius: 7, originX: "center", originY: "center",
+          fill: "#FFFFFF", stroke: "#2563EB", strokeWidth: 2,
+          hasControls: false, hasBorders: false, excludeFromExport: true,
+          lockScalingX: true, lockScalingY: true, lockRotation: true,
+        }));
+        c.add(...splineHandles);
+      };
+      const replaceSpline = (points: [number, number][], select = false) => {
+        if (!selectedSpline?.editableSpline || points.length < 5 || points.length > 128 ||
+            points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 10000 || Math.abs(y) > 10000)) return false;
+        const old = selectedSpline;
+        const matrix = old.calcTransformMatrix();
+        const inverse = fabric.util.invertTransform(matrix);
+        const local = points.map(([x, y]): [number, number] => {
+          const point = fabric.util.transformPoint(new fabric.Point(x, y), inverse);
+          return [point.x, point.y];
+        });
+        const path = new fabric.Path(splinePath(local.map(([x, y]) => ({ x, y }))), {
+          fill: null, stroke: old.stroke, strokeWidth: old.strokeWidth,
+          strokeLineCap: old.strokeLineCap, strokeLineJoin: old.strokeLineJoin,
+          opacity: old.opacity, visible: old.visible,
+        }) as ColoredObject;
+        path.editableSpline = { points: local, mmPerPixel: old.editableSpline.mmPerPixel };
+        fabric.util.applyTransformToObject(path, fabric.util.multiplyTransformMatrices(matrix, path.calcTransformMatrix()));
+        const index = c.getObjects().indexOf(old);
+        replacingShape = true;
+        c.remove(old);
+        c.insertAt(index, path);
+        selectedSpline = path;
+        if (select) c.setActiveObject(path);
+        replacingShape = false;
+        path.setCoords();
+        return true;
       };
       const readSettings = (): EditableTextSettings => {
         const p = propsRef.current;
@@ -652,7 +742,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked", "soundTrack"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "editableSpline", "positionLocked", "soundTrack"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -684,7 +774,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             c.remove(...previous);
             c.add(...incoming);
             configure();
-            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked", "soundTrack"]));
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "editableSpline", "positionLocked", "soundTrack"]));
             emit("Open project");
             history.splice(0, history.length, { json, action: "Open project" });
             historyIndex = 0;
@@ -783,6 +873,94 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           throw error;
         }
         propsRef.current.onImageSelectionChange?.({ token, colors: result.colors });
+      };
+      const updateSelectedStyle = (settings: { color?: string; widthPx?: number; opacity?: number }) => {
+        if (locked || drawing || disposed || propsRef.current.disabled || propsRef.current.active === false ||
+            propsRef.current.tool !== "select") return;
+        const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport) as ColoredObject[];
+        if (!selected.length || selected.some((object) => object.editableText || object.editableDrawingShape || object.soundTrack || positionLocked(object))) return;
+        const color = settings.color === undefined ? undefined : normalizeHex(settings.color);
+        if (settings.color !== undefined && !color) throw new Error("Choose a valid six-digit color.");
+        if (settings.widthPx !== undefined && (!Number.isFinite(settings.widthPx) || settings.widthPx < 0 || settings.widthPx > 120)) {
+          throw new Error("Line width must be between 0 and 120 workspace units.");
+        }
+        if (settings.opacity !== undefined && (!Number.isFinite(settings.opacity) || settings.opacity < 0 || settings.opacity > 1)) {
+          throw new Error("Opacity must be between 0 and 100 percent.");
+        }
+        const apply = (object: ColoredObject) => {
+          if (object instanceof fabric.FabricImage && color) {
+            const pixels = readImagePixels(object);
+            const palette = imagePixelPalette(pixels);
+            const mapping = Object.fromEntries(palette.map((source) => [source, color]));
+            const result = remapImageColors(pixels, mapping);
+            const replacement = document.createElement("canvas");
+            replacement.width = result.width;
+            replacement.height = result.height;
+            const context = replacement.getContext("2d");
+            if (!context) throw new Error("Canvas is unavailable.");
+            context.putImageData(new ImageData(new Uint8ClampedArray(result.data), result.width, result.height), 0, 0);
+            object.setElement(replacement, { width: object.width, height: object.height });
+            object.coasterPalette = result.colors;
+            object.set("dirty", true);
+          } else {
+            if (color) {
+              if (typeof object.fill === "string") object.set("fill", color);
+              if (typeof object.stroke === "string" || object.fill == null) object.set("stroke", color);
+              object.coasterPalette = [color];
+            }
+            if (settings.widthPx !== undefined && object.stroke != null) object.set("strokeWidth", settings.widthPx);
+          }
+          if (settings.opacity !== undefined) object.set("opacity", settings.opacity);
+          object.getObjects?.().forEach((child) => apply(child as ColoredObject));
+          object.setCoords();
+        };
+        try {
+          selected.forEach(apply);
+          c.requestRenderAll();
+          commit("Edit object properties");
+          const active = selected.length === 1 ? selected[0] : null;
+          if (active) {
+            const activeColor = normalizeHex(String(active.fill ?? active.stroke ?? color ?? "#202020")) ?? color ?? "#202020";
+            propsRef.current.onObjectStyleSelectionChange?.({
+              color: activeColor, widthPx: active.strokeWidth ?? 0, opacity: active.opacity ?? 1, type: active.type,
+            });
+          }
+        } catch (error) {
+          throw error instanceof Error ? error : new Error("The selected object could not be updated.");
+        }
+      };
+      const updateSelectedSoundTrack = (settings: SoundTrackSettings) => {
+        const active = c.getActiveObject() as ColoredObject | undefined;
+        if (locked || drawing || propsRef.current.disabled || propsRef.current.active === false ||
+            c.getActiveObjects().length !== 1 || !active?.soundTrack || positionLocked(active)) return;
+        if (!isSoundTrackSettings(settings)) throw new Error("Check the sound-track settings.");
+        const matrix = active.calcTransformMatrix();
+        const replacement = createSoundTrackObject(settings);
+        fabric.util.applyTransformToObject(replacement, matrix);
+        const index = c.getObjects().indexOf(active);
+        replacingShape = true;
+        c.remove(active);
+        c.insertAt(index, replacement);
+        selectedSoundTrack = replacement;
+        c.setActiveObject(replacement);
+        replacingShape = false;
+        replacement.setCoords();
+        c.requestRenderAll();
+        commit("Edit sound track");
+        propsRef.current.onSoundTrackSelectionChange?.(settings);
+      };
+      const updateSelectedSpline = (points: [number, number][]) => {
+        if (locked || drawing || propsRef.current.disabled || propsRef.current.active === false ||
+            propsRef.current.tool !== "select" || !selectedSpline) return;
+        if (replaceSpline(points, true)) {
+          showSplineControls();
+          c.requestRenderAll();
+          commit("Edit spline points");
+          propsRef.current.onSplineSelectionChange?.({
+            points: splineScenePoints(selectedSpline),
+            mmPerPixel: selectedSpline.editableSpline!.mmPerPixel,
+          });
+        }
       };
       const restore = async (direction: number) => {
         if (locked || disposed || drawing || propsRef.current.disabled) return;
@@ -990,7 +1168,15 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const path = new fabric.Path(splinePath(points), {
           fill: null, stroke: gestureColor, strokeWidth: gestureSize,
           strokeLineCap: "round", strokeLineJoin: "round",
-        });
+        }) as ColoredObject;
+        const inverse = fabric.util.invertTransform(path.calcTransformMatrix());
+        path.editableSpline = {
+          points: points.map(({ x, y }): [number, number] => {
+            const point = fabric.util.transformPoint(new fabric.Point(x, y), inverse);
+            return [point.x, point.y];
+          }),
+          mmPerPixel: physicalScale(propsRef.current.params) / SIZE,
+        };
         cancel();
         c.add(path);
         configure();
@@ -1502,8 +1688,55 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           removeTextControls();
           if (hadText) propsRef.current.onTextSelectionChange?.(null);
         }
+        if (selected.length === 1 && active?.soundTrack) {
+          selectedSoundTrack = active;
+          propsRef.current.onSoundTrackSelectionChange?.(active.soundTrack);
+        } else {
+          if (selectedSoundTrack) propsRef.current.onSoundTrackSelectionChange?.(null);
+          selectedSoundTrack = null;
+        }
+        if (selected.length === 1 && active?.editableSpline && !active.editableText && !active.editableDrawingShape) {
+          selectedSpline = active;
+          propsRef.current.onSplineSelectionChange?.({
+            points: splineScenePoints(active),
+            mmPerPixel: active.editableSpline.mmPerPixel,
+          });
+          showSplineControls();
+        } else {
+          if (selectedSpline) propsRef.current.onSplineSelectionChange?.(null);
+          selectedSpline = null;
+          hideSplineControls();
+        }
+        if (selected.length === 1 && active && !active.editableText && !active.editableDrawingShape && !active.soundTrack) {
+          const value = active.fill ?? active.stroke;
+          propsRef.current.onObjectStyleSelectionChange?.({
+            color: normalizeHex(typeof value === "string" ? value : selectedColor()) ?? selectedColor(),
+            widthPx: active.strokeWidth ?? 0,
+            opacity: active.opacity ?? 1,
+            type: active.type,
+          });
+        } else propsRef.current.onObjectStyleSelectionChange?.(null);
       };
       const moving = ({ target }: { target: FabricObject }) => {
+        if (selectedSpline?.editableSpline) {
+          const splineIndex = splineHandles.indexOf(target);
+          if (splineIndex >= 0) {
+            const scene = splineScenePoints(selectedSpline);
+            scene[splineIndex] = [target.left, target.top];
+            replaceSpline(scene);
+            if (splineGuide) c.remove(splineGuide);
+            splineGuide = new fabric.Path(splinePath(scene.map(([x, y]) => ({ x, y }))), {
+              fill: null, stroke: "#2563EB", strokeWidth: 1, strokeDashArray: [4, 4],
+              selectable: false, evented: false, excludeFromExport: true,
+            });
+            c.add(splineGuide);
+            return;
+          }
+          if (target === selectedSpline) {
+            showSplineControls();
+            return;
+          }
+        }
         if (!selectedText?.editableText) return;
         const index = handles.indexOf(target);
         if (index >= 0) {
@@ -1528,6 +1761,18 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         }
       };
       const handleUp = () => {
+        if (draggingHandle && selectedSpline && splineHandles.some((handle) => c.getActiveObject() === handle)) {
+          draggingHandle = false;
+          replacingShape = true;
+          c.setActiveObject(selectedSpline);
+          replacingShape = false;
+          propsRef.current.onSplineSelectionChange?.({
+            points: splineScenePoints(selectedSpline),
+            mmPerPixel: selectedSpline.editableSpline!.mmPerPixel,
+          });
+          commit("Move spline control point");
+          return;
+        }
         if (!draggingHandle || !selectedText) return;
         draggingHandle = false;
         replacingText = true;

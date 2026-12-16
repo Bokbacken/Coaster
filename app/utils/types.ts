@@ -1,4 +1,4 @@
-import type { SoundTrackPlacement } from "./soundTrack.ts";
+import type { SoundTrackPlacement, SoundTrackSettings } from "./soundTrack.ts";
 
 export type CoasterShape = "circle" | "triangle" | "roundedRect" | "cloud" | "polygon" | "star";
 
@@ -106,6 +106,9 @@ export interface CanvasHandle {
   groupSelection(): void;
   ungroupSelection(): void;
   togglePositionLock(): void;
+  updateSelectedStyle(settings: { color?: string; widthPx?: number; opacity?: number }): void;
+  updateSelectedSoundTrack(settings: SoundTrackSettings): void;
+  updateSelectedSpline(points: [number, number][]): void;
   getProjectCanvas(): unknown;
   loadProjectCanvas(canvas: unknown): Promise<void>;
   addImportedImage(image: HTMLCanvasElement, colors: string[], throughColor?: boolean): Promise<void>;
@@ -117,6 +120,11 @@ export interface ObjectClipboard {
   token: string;
   copiedFace: 0 | 1;
   pastesByFace: [number, number];
+}
+
+export interface EditableSplineData {
+  points: [number, number][];
+  mmPerPixel: number;
 }
 
 export interface SelectionCapabilities {
