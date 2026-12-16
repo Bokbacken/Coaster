@@ -77,11 +77,24 @@ export function generateMusicalCombMesh(
 ): ColorMesh {
   const outline = musicalCombOutline(settings);
   if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Choose a valid model color.");
+  return extrudeOutline(outline, settings.thicknessMm, color);
+}
+
+export function generateMusicalCombPickMesh(thicknessMm = DEFAULT_MUSICAL_COMB.thicknessMm, color = "#7B8E63"): ColorMesh {
+  if (!Number.isFinite(thicknessMm) || thicknessMm < 1.2 || thicknessMm > 5) throw new Error("Print thickness must be 1.2–5 mm.");
+  if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Choose a valid model color.");
+  return extrudeOutline([
+    [-11, 0], [-1.2, 0], [-0.8, -1.2], [0.8, -1.2],
+    [1.2, 0], [11, 0], [11, 7], [-11, 7],
+  ], thicknessMm, color);
+}
+
+function extrudeOutline(outline: Point[], thicknessMm: number, color: string): ColorMesh {
   const topTriangles = triangulate(outline);
   const count = outline.length;
   const vertices = [
     ...outline.flatMap(([x, y]) => [x, y, 0]),
-    ...outline.flatMap(([x, y]) => [x, y, settings.thicknessMm]),
+    ...outline.flatMap(([x, y]) => [x, y, thicknessMm]),
   ];
   const triangles: number[] = [];
 

@@ -5,6 +5,7 @@ import { generateMusicalComb3MF } from "../app/utils/generateMusicalComb3mf.ts";
 import {
   DEFAULT_MUSICAL_COMB,
   generateMusicalCombMesh,
+  generateMusicalCombPickMesh,
   musicalCombOutline,
   validateMusicalCombSettings,
 } from "../app/utils/musicalComb.ts";
@@ -41,13 +42,37 @@ describe("musical comb prototype", () => {
     assert.throws(() => validateMusicalCombSettings({ ...DEFAULT_MUSICAL_COMB, shortestToothMm: 45 }), /shortest no longer/);
   });
 
-  it("packages a mesh as a millimetre 3MF with its chosen model name", async () => {
-    const blob = await generateMusicalComb3MF(generateMusicalCombMesh(), "14-tine test");
+  it("creates a separate watertight pick with the same print thickness", () => {
+    const pick = generateMusicalCombPickMesh();
+    const ys = pick.vertices.filter((_, index) => index % 3 === 1);
+    const zs = pick.vertices.filter((_, index) => index % 3 === 2);
+    assert.equal(Math.min(...ys), -1.2);
+    assert.equal(Math.max(...ys), 7);
+    assert.equal(Math.max(...zs), DEFAULT_MUSICAL_COMB.thicknessMm);
+    const edgeCounts = new Map<string, number>();
+    for (let index = 0; index < pick.triangles.length; index += 3) {
+      const triangle = pick.triangles.slice(index, index + 3);
+      for (let edge = 0; edge < 3; edge++) {
+        const a = triangle[edge], b = triangle[(edge + 1) % 3];
+        const key = `${Math.min(a, b)}:${Math.max(a, b)}`;
+        edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
+      }
+    }
+    assert.ok([...edgeCounts.values()].every((count) => count === 2));
+  });
+
+  it("packages the comb and separate pick as millimetre 3MF parts", async () => {
+    const blob = await generateMusicalComb3MF(
+      [generateMusicalCombMesh(), generateMusicalCombPickMesh()],
+      "14-tine test",
+      [[0, 0, 0], [0, 54, 0]],
+    );
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     const model = await zip.file("3D/3dmodel.model")?.async("string");
     assert.match(model ?? "", /unit="millimeter"/);
     assert.match(model ?? "", /14-tine test/);
-    assert.match(model ?? "", /<build><item objectid="2"\/><\/build>/);
+    assert.match(model ?? "", /<build><item objectid="2"\/><item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 54 0"\/><\/build>/);
+    assert.match(model ?? "", /id="3" type="model" name="14-tine test - Pick"/);
     assert.ok(await zip.file("Metadata/model_settings.config")?.async("string"));
   });
 });
