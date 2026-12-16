@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import type { ColorMesh, CoasterParams } from "./types";
 import { assertValidParams } from "./geometry.ts";
 import { validateParams } from "./validators.ts";
+import type { ThreeMfProfile } from "./threeMfProfiles.ts";
 
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[char]!);
@@ -9,7 +10,7 @@ const escapeXml = (value: string) => value.replace(/[&<>"']/g, (char) =>
 /** Export one 3MF assembly whose components retain their individual filament assignments. */
 export async function generateCoaster3MF(
   meshes: ColorMesh[], params: CoasterParams,
-  options: { nozzleSize?: number; projectName?: string } = {},
+  options: { nozzleSize?: number; projectName?: string; profile?: ThreeMfProfile } = {},
 ): Promise<Blob> {
   assertValidParams(params, validateParams);
   const nozzleSize = options.nozzleSize ?? 0.4;
@@ -50,22 +51,51 @@ export async function generateCoaster3MF(
   const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Title">${escapeXml(projectName)}</metadata><metadata name="Application">BambuStudio-02.05.00.00</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><metadata name="Designer">Coaster Studio</metadata><resources><basematerials id="1">${materials}</basematerials>${objects}<object id="${assemblyId}" type="model" name="${escapeXml(projectName)}"><components>${components}</components></object></resources><build><item objectid="${assemblyId}"/></build></model>`;
   const parts = meshes.map((mesh, i) =>
     `<part id="${i + 2}" subtype="normal_part"><metadata key="name" value="${escapeXml(mesh.color.toUpperCase())}"/><metadata key="extruder" value="${i + 1}"/></part>`).join("");
-  const settings = `<?xml version="1.0" encoding="UTF-8"?><config><object id="${assemblyId}"><metadata key="name" value="${escapeXml(projectName)}"/>${parts}</object></config>`;
+  const modelSettings = `<?xml version="1.0" encoding="UTF-8"?><config><object id="${assemblyId}"><metadata key="name" value="${escapeXml(projectName)}"/>${parts}</object></config>`;
   const colors = meshes.map(({ color }) => color.toUpperCase());
+  const profile = options.profile;
+  const slotCount = Math.max(12, colors.length);
+  const settings = {
+    name: "project_settings",
+    ...(profile?.process.settings ?? {}),
+    ...(profile?.filament.settings ?? {}),
+    printer_model: profile?.machine.model ?? "Bambu Lab X1 Carbon",
+    printer_settings_id: (profile?.machine.settingsId ?? `Bambu Lab X1 Carbon ${nozzleSize.toFixed(1)} nozzle`)
+      .replace(/\b0\.[2468](?= nozzle$)/, nozzleSize.toFixed(1)),
+    printer_variant: nozzleSize.toFixed(1),
+    printer_technology: profile?.machine.technology ?? "FFF",
+    curr_bed_type: profile?.machine.bedType ?? "Textured PEI Plate",
+    nozzle_diameter: [nozzleSize.toFixed(1)],
+    extruder_nozzle_diameter: [nozzleSize.toFixed(1)],
+    default_print_profile: profile?.process.inherits ?? "0.20mm Standard @BBL X1C",
+    print_settings_id: profile?.process.settingsId ?? "Coaster med text",
+    default_filament_profile: profile?.filament.inherits ?? "Bambu PLA Basic @BBL X1C",
+    filament_settings_id: Array(slotCount).fill(profile?.filament.settingsId ?? "Bambu PLA Basic @BBL X1C"),
+    filament_ids: Array(slotCount).fill(profile?.filament.id ?? "GFA00"),
+    filament_vendor: Array(slotCount).fill(profile?.filament.vendor ?? "Bambu Lab"),
+    filament_type: Array(slotCount).fill(profile?.filament.type ?? "PLA"),
+    filament_colour: [...colors, ...Array(slotCount - colors.length).fill("#FFFFFF")],
+    extruder_colour: [...colors, ...Array(slotCount - colors.length).fill("#FFFFFF")],
+    filament_names: Array(slotCount).fill(profile?.filament.settingsId ?? "Bambu PLA Basic @BBL X1C"),
+    filament_self_index: Array.from({ length: slotCount }, (_, index) => [String(index + 1), String(index + 1)]).flat(),
+    filament_extruder_variant: Array.from({ length: slotCount }, () => {
+      const variants = profile?.filament.settings.filament_extruder_variant;
+      return Array.isArray(variants) && variants.every((variant) => typeof variant === "string")
+        ? [variants[0] ?? "Direct Drive Standard", variants[1] ?? variants[0] ?? "Direct Drive Standard"]
+        : ["Direct Drive Standard", "Direct Drive High Flow"];
+    }).flat(),
+    additional_cooling_fan_speed: Array(slotCount).fill("0"),
+    layer_height: String(params.layerHeight),
+    initial_layer_print_height: String(params.layerHeight),
+    ...(profile?.process.settings && Object.keys(profile.process.settings).length
+      ? { different_settings_to_system: [Object.keys(profile.process.settings).join(";"), ...Array(11).fill("")] }
+      : {}),
+  };
   const zip = new JSZip();
   zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="application/octet-stream"/></Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`);
   zip.file("3D/3dmodel.model", model);
-  zip.file("Metadata/model_settings.config", settings);
-  zip.file("Metadata/project_settings.config", JSON.stringify({
-    name: "project_settings",
-    nozzle_diameter: colors.map(() => String(nozzleSize)),
-    filament_colour: colors, extruder_colour: colors, filament_type: colors.map(() => "PLA"),
-    filament_names: colors.map((color) => `Color ${color}`),
-    filament_self_index: colors.map((_, i) => String(i + 1)),
-    filament_extruder_variant: colors.map(() => "Direct Drive Standard"),
-    layer_height: String(params.layerHeight),
-    initial_layer_print_height: String(params.layerHeight),
-  }));
+  zip.file("Metadata/model_settings.config", modelSettings);
+  zip.file("Metadata/project_settings.config", JSON.stringify(settings));
   return zip.generateAsync({ type: "blob", mimeType: "model/3mf", compression: "DEFLATE" });
 }
