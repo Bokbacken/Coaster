@@ -64,21 +64,21 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
           const transform = `matrix(${a} ${b} ${c} ${d} ${e - WORKSPACE_MARGIN} ${f - WORKSPACE_MARGIN})`;
           const ridgeLines = soundTrackRidgeLines(settings, mmPerPixel);
           const strokeWidth = Math.max(1, Math.min(5, 0.3 / mmPerPixel));
+          const ridgePath = ridgeLines.map((x) => `M${x} ${-widthPx / 2}V${widthPx / 2}`).join("");
           return <g key={`${index}-${settings.color}`} transform={transform}>
             <rect x={-totalLengthPx / 2} y={-widthPx / 2} width={totalLengthPx} height={widthPx}
               fill={settings.color} fillOpacity=".24" stroke={settings.color} strokeWidth={strokeWidth * 0.7} />
-            {ridgeLines.map((x, ridgeIndex) => <g key={ridgeIndex}>
-              <line x1={x} x2={x} y1={-widthPx / 2} y2={widthPx / 2}
-                stroke="#151515" strokeOpacity=".55" strokeWidth={strokeWidth * 2.2} />
-              <line x1={x} x2={x} y1={-widthPx / 2} y2={widthPx / 2}
-                stroke={settings.color} strokeWidth={strokeWidth} />
-            </g>)}
+            <path d={ridgePath} fill="none" stroke="#151515" strokeOpacity=".55"
+              strokeWidth={strokeWidth * 2.2} />
+            <path d={ridgePath} fill="none" stroke={settings.color} strokeWidth={strokeWidth} />
           </g>;
         })}
         <polygon points={points} fill="none" stroke="#181813" strokeOpacity=".15" strokeWidth="2" />
       </svg>
       <div className="preview-views" role="group" aria-label="Preview side"><button type="button" className={!bottom ? "active" : ""} aria-pressed={!bottom} onClick={() => setBottom(false)}>Top</button><button type="button" className={bottom ? "active" : ""} aria-pressed={bottom} onClick={() => setBottom(true)}>Underside</button></div>
-      <p className="preview-caption">{params.totalThickness || "—"} mm thick · {params.doubleSided ? `Two printed faces · core ${params.coreColor}` : "One printed face"}</p>
+      <p className="preview-caption">{params.totalThickness || "—"} mm thick{soundTracks.length
+        ? ` · sound track raises top by up to ${Math.max(...soundTracks.map(({ settings }) => settings.ridgeHeightMm))} mm` : ""}
+        {" · "}{params.doubleSided ? `Two printed faces · core ${params.coreColor}` : "One printed face"}</p>
     </section>
   );
 }
