@@ -1,6 +1,7 @@
 "use client";
 
 import type { RefObject } from "react";
+import Link from "next/link";
 import ImageImport from "./ImageImport";
 import SelectedImageColors from "./SelectedImageColors";
 import FilamentManager from "./FilamentManager";
@@ -78,6 +79,7 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
         <summary>Shape</summary>
         <div className="menu-popover shape-menu-popover">
           <fieldset disabled={disabled}><ParameterPanel params={params} palette={palette} onChange={onParamsChange} /></fieldset>
+          <div className="comb-prototype-link"><strong>Experimental prototype</strong><Link href="/musical-comb">Open musical comb test generator ↗</Link></div>
         </div>
       </details>
       <details name="workspace-menu">

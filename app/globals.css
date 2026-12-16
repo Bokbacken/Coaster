@@ -31,6 +31,37 @@ h1 { font-size: 22px; font-weight: 700; letter-spacing: -.8px; }
 .menu-popover { position: absolute; top: calc(100% + 6px); left: 0; width: 300px; max-height: min(75vh, 680px); overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: white; box-shadow: 0 12px 30px #263b3220; }
 .menu-popover.image-menu-popover { width: min(360px, calc(100vw - 32px)); }
 .menu-popover.filament-menu-popover { width: min(620px, calc(100vw - 32px)); }
+.comb-prototype-link { display: grid; gap: 5px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 10px; }
+.comb-prototype-link strong { color: var(--muted); font-weight: 500; }
+.comb-prototype-link a { color: #426033; font-weight: 600; text-decoration: none; }
+.comb-page { min-height: 100vh; padding: 38px; background: #f7f8f3; }
+.comb-header { display: flex; justify-content: space-between; align-items: center; gap: 24px; max-width: 1050px; margin: 0 auto 28px; }
+.comb-eyebrow { color: #647f4e; font-size: 10px; font-weight: 700; letter-spacing: 1.2px; margin-bottom: 7px; }
+.comb-header h1 { font-size: 26px; }
+.comb-header > div > p:last-child { color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.comb-header > a { flex: 0 0 auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); text-decoration: none; }
+.comb-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 430px); gap: 20px; max-width: 1050px; margin: auto; align-items: start; }
+.comb-preview-card, .comb-settings-card { padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+.comb-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.comb-preview-heading h2, .comb-settings-card h2 { font-size: 14px; }
+.comb-preview-heading span, .comb-preview-caption { color: var(--muted); font-size: 10px; }
+.comb-preview-card svg { display: block; width: min(100%, 560px); max-height: 65vh; margin: 20px auto; }
+.comb-preview-caption { text-align: center; }
+.comb-invalid-preview { display: grid; place-items: center; min-height: 240px; color: var(--muted); }
+.comb-intro { margin: 10px 0 16px; color: var(--muted); line-height: 1.55; font-size: 11px; }
+.comb-fields { display: grid; gap: 9px; }
+.comb-fields > label { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(130px, 155px); align-items: center; gap: 12px; font-size: 11px; }
+.comb-input-wrap { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.comb-input-wrap input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 7px; background: #fdfefb; color: var(--ink); }
+.comb-print-note { margin: 16px 0; padding: 11px; border: 1px solid #e3ead9; border-radius: 8px; background: #f7f9f3; font-size: 10px; line-height: 1.5; }
+.comb-print-note strong { font-size: 11px; }
+.comb-print-note p { margin-top: 5px; color: #59665a; }
+.comb-error { color: #a53d33; margin-bottom: 10px; font-size: 11px; }
+.comb-download { width: 100%; padding: 11px; border: 1px solid #b2d887; border-radius: 7px; background: var(--accent); color: var(--ink); font-weight: 700; }
+.comb-download:disabled { cursor: not-allowed; opacity: .5; }
+.comb-status { min-height: 16px; margin-top: 8px; color: #426033; font-size: 10px; line-height: 1.4; }
+.comb-status.error { color: #a53d33; }
+.comb-reset { margin-top: 8px; border: 0; padding: 5px 0; background: transparent; color: #426033; font-size: 10px; text-decoration: underline; }
 .menu-popover .control-section { margin: 0; padding: 0; border: 0; }
 .menu-hint { margin-left: 12px; color: var(--muted); font-size: 10px; }
 .toolstrip { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 28px; border-bottom: 1px solid var(--line); background: #fbfcf9; }
@@ -274,4 +305,11 @@ kbd { font-family: inherit; font-size: 10px; border: 1px solid #dde1d6; border-r
   .toolbar-text-controls { padding: 7px 12px; }
   .toolbar-text-controls textarea { max-width: none; }
   .toolstrip-history button { width: 44px; }
+}
+@media (max-width: 720px) {
+  .comb-page { padding: 22px 14px; }
+  .comb-header { align-items: flex-start; flex-direction: column; margin-bottom: 18px; }
+  .comb-layout { grid-template-columns: minmax(0, 1fr); }
+  .comb-preview-card { order: 2; }
+  .comb-settings-card { order: 1; }
 }
