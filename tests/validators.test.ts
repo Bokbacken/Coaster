@@ -6,9 +6,11 @@ import { starDepthLimits } from "../app/utils/geometry.ts";
 
 test("defaults and the supported dimension boundaries are valid", () => {
   assert.equal(defaults.totalThickness, 1.6);
-  for (const diameter of [50, 100, 200]) {
+  for (const diameter of [10, 50, 100, 200]) {
     assert.deepEqual(validateParams({ ...defaults, diameter }).errors, []);
   }
+  assert.deepEqual(validateParams({ ...defaults, shape: "roundedRect", diameter: 10, height: 10, cornerRadius: 0 }).errors, []);
+  assert.deepEqual(validateParams({ ...defaults, shape: "polygon", polygonEqualSides: false, height: 10 }).errors, []);
 });
 
 test("depth must align with layers and leave a solid base", () => {
@@ -24,9 +26,11 @@ test("double-sided design retains two layers of core including boundary toleranc
 });
 
 test("rejects out-of-range, non-finite, unsupported and unsafe parameters", () => {
-  for (const diameter of [49, 201, NaN, Infinity]) {
+  for (const diameter of [9, 201, NaN, Infinity]) {
     assert.ok(validateParams({ ...defaults, diameter }).errors.length > 0);
   }
+  assert.ok(validateParams({ ...defaults, shape: "roundedRect", height: 9, cornerRadius: 0 }).errors.length > 0);
+  assert.ok(validateParams({ ...defaults, shape: "polygon", polygonEqualSides: false, height: 9 }).errors.length > 0);
   assert.ok(validateParams({ ...defaults, totalThickness: 0 }).errors.length > 0);
   assert.ok(validateParams({ ...defaults, shape: "roundedRect", height: 0 }).errors.length > 0);
   assert.ok(validateParams({ ...defaults, layerHeight: 0.15 }).errors.length > 0);

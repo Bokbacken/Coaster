@@ -19,12 +19,19 @@ test("back canvas round trips independently and omitted legacy backs stay omitte
   assert.throws(() => parse({ ...legacy, backCanvas: null }));
 });
 
-test("same-design-on-both-sides is optional in old projects and requires double-sided mode", () => {
-  const { sameDesignBothSides: _ignored, ...oldParams } = defaults;
-  void _ignored;
+test("same-design flips are optional in old projects and round-trip", () => {
+  const { sameDesignBothSides: _ignored, sameDesignFlipHorizontal: _ignoredHorizontal,
+    sameDesignFlipVertical: _ignoredVertical, ...oldParams } = defaults;
+  void _ignored; void _ignoredHorizontal; void _ignoredVertical;
   assert.equal(parse({ ...project(), params: oldParams }).params.sameDesignBothSides, false);
+  assert.equal(parse({ ...project(), params: oldParams }).params.sameDesignFlipHorizontal, false);
+  assert.equal(parse({ ...project(), params: oldParams }).params.sameDesignFlipVertical, false);
   assert.equal(parse(project()).params.sameDesignBothSides, false);
-  assert.equal(parse({ ...project(), params: { ...defaults, doubleSided: true, sameDesignBothSides: true } }).params.sameDesignBothSides, true);
+  const flipped = parse({ ...project(), params: { ...defaults, doubleSided: true, sameDesignBothSides: true,
+    sameDesignFlipHorizontal: true, sameDesignFlipVertical: true } }).params;
+  assert.equal(flipped.sameDesignBothSides, true);
+  assert.equal(flipped.sameDesignFlipHorizontal, true);
+  assert.equal(flipped.sameDesignFlipVertical, true);
   assert.throws(() => parse({ ...project(), params: { ...defaults, sameDesignBothSides: true } }));
 });
 

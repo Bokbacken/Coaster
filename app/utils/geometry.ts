@@ -284,15 +284,16 @@ export function assertValidParams(
 
 /** Pixel-edge contours, merged vertically where consecutive runs match. */
 function rasterContours(labels: Int16Array, width: number, height: number, color: number,
-  scale: number, flip: boolean): Point[][] {
+  scale: number, flip: boolean, flipY = false): Point[][] {
   const contours: Point[][] = [];
   let active = new Map<string, { x0: number; x1: number; y0: number; y1: number }>();
   const emit = ({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: number }) => {
     let left = (x0 / width * WORKSPACE_SIZE - WORKSPACE_SIZE / 2) * scale;
     let right = (x1 / width * WORKSPACE_SIZE - WORKSPACE_SIZE / 2) * scale;
     if (flip) [left, right] = [-right, -left];
-    const top = (WORKSPACE_SIZE / 2 - y0 / height * WORKSPACE_SIZE) * scale;
-    const bottom = (WORKSPACE_SIZE / 2 - y1 / height * WORKSPACE_SIZE) * scale;
+    let top = (WORKSPACE_SIZE / 2 - y0 / height * WORKSPACE_SIZE) * scale;
+    let bottom = (WORKSPACE_SIZE / 2 - y1 / height * WORKSPACE_SIZE) * scale;
+    if (flipY) [top, bottom] = [-bottom, -top];
     contours.push([[left, bottom], [right, bottom], [right, top], [left, top]]);
   };
   for (let y = 0; y < height; y++) {
@@ -328,8 +329,14 @@ function rejectUnsupportedExternalIslands(
   const seen = new Uint8Array(labels.length);
   const queue = new Int32Array(labels.length);
   const flips = params.doubleSided
-    ? [params.mirrorImage, !params.mirrorImage]
-    : [params.mirrorImage];
+    ? [
+      { x: params.mirrorImage, y: false },
+      {
+        x: !params.mirrorImage !== (params.sameDesignBothSides && params.sameDesignFlipHorizontal),
+        y: params.sameDesignBothSides && params.sameDesignFlipVertical,
+      },
+    ]
+    : [{ x: params.mirrorImage, y: false }];
   for (let start = 0; start < labels.length; start++) {
     if (labels[start] < 0 || seen[start]) continue;
     let head = 0, tail = 0;
@@ -341,8 +348,9 @@ function rejectUnsupportedExternalIslands(
       const canvasX = (x + 0.5) / width * WORKSPACE_SIZE - WORKSPACE_MARGIN;
       const canvasY = (y + 0.5) / height * WORKSPACE_SIZE - WORKSPACE_MARGIN;
       flips.forEach((flip, side) => {
-        const px = flip ? DESIGN_SIZE - canvasX : canvasX;
-        if (pointInPolygon([px, canvasY], outline)) touchesOutline[side] = true;
+        const px = flip.x ? DESIGN_SIZE - canvasX : canvasX;
+        const py = flip.y ? DESIGN_SIZE - canvasY : canvasY;
+        if (pointInPolygon([px, py], outline)) touchesOutline[side] = true;
       });
       for (const neighbor of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
         y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
@@ -401,8 +409,13 @@ export async function meshFromRaster(
     ...(params.doubleSided && backThrough ? [{ ...backThrough, flip: !params.mirrorImage }] : []),
   ];
   const surfaces = [
-    { ...front, flip: params.mirrorImage, bottom: false },
-    ...(params.doubleSided ? [{ ...backSurface, flip: !params.mirrorImage, bottom: true }] : []),
+    { ...front, flip: params.mirrorImage, flipY: false, bottom: false },
+    ...(params.doubleSided ? [{
+      ...backSurface,
+      flip: !params.mirrorImage !== (params.sameDesignBothSides && params.sameDesignFlipHorizontal),
+      flipY: params.sameDesignBothSides && params.sameDesignFlipVertical,
+      bottom: true,
+    }] : []),
   ];
   const allocated: Array<CrossSection | Manifold> = [];
   const own = <T extends CrossSection | Manifold>(object: T): T => { allocated.push(object); return object; };
@@ -414,7 +427,9 @@ export async function meshFromRaster(
         const combined = new Int16Array(labels.length).fill(-1);
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const index = y * width + x;
-          const surfaceIndex = y * width + (surface.flip ? width - 1 - x : x);
+          const surfaceX = surface.flip ? width - 1 - x : x;
+          const surfaceY = surface.flipY ? height - 1 - y : y;
+          const surfaceIndex = surfaceY * width + surfaceX;
           if (surface.labels[surfaceIndex] >= 0 || throughLayers.some((layer) =>
             layer.labels[y * width + (layer.flip ? width - 1 - x : x)] >= 0)) combined[index] = 0;
         }
@@ -428,7 +443,7 @@ export async function meshFromRaster(
     if (params.extendBase) {
       const exteriorSections: CrossSection[] = [];
       for (const surface of surfaces) for (let i = 0; i < surface.palette.length; i++) {
-        const contours = rasterContours(surface.labels, width, height, i, scale, surface.flip);
+        const contours = rasterContours(surface.labels, width, height, i, scale, surface.flip, surface.flipY);
         if (contours.length) exteriorSections.push(own(new manifold.CrossSection(contours)));
       }
       for (const layer of throughLayers) for (let i = 0; i < layer.palette.length; i++) {

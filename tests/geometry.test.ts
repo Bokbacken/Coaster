@@ -179,6 +179,28 @@ test("through-color images span aligned faces and surface inlays replace their v
   }
 });
 
+test("reused back artwork supports independent horizontal and vertical flips", async () => {
+  const width = 16, pixels = new Uint8ClampedArray(width * width * 4);
+  pixels.set([255, 0, 0, 255], (6 * width + 5) * 4);
+  const center = (mesh: ColorMesh, zTarget: number, axis: 0 | 1) => {
+    const values: number[] = [];
+    for (let i = 0; i < mesh.vertices.length; i += 3) {
+      if (Math.abs(mesh.vertices[i + 2] - zTarget) < 1e-5) values.push(mesh.vertices[i + axis]);
+    }
+    return (Math.min(...values) + Math.max(...values)) / 2;
+  };
+  for (const flipHorizontal of [false, true]) for (const flipVertical of [false, true]) {
+    const settings = { ...params, shape: "circle" as const, extendBase: false, sameDesignBothSides: true,
+      sameDesignFlipHorizontal: flipHorizontal, sameDesignFlipVertical: flipVertical };
+    const meshes = await meshFromRaster(pixels, width, width, ["#FF0000"], settings, manifold);
+    const red = meshes.find((mesh) => mesh.color === "#FF0000")!;
+    const frontX = center(red, settings.totalThickness, 0), frontY = center(red, settings.totalThickness, 1);
+    const backX = center(red, 0, 0), backY = center(red, 0, 1);
+    assert(Math.abs(backX - (flipHorizontal ? frontX : -frontX)) < 1e-5);
+    assert(Math.abs(backY - (flipVertical ? -frontY : frontY)) < 1e-5);
+  }
+});
+
 test("support-colored through pixels replace a differently colored core", async () => {
   const pixels = new Uint8ClampedArray(16 * 16 * 4);
   for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) pixels.set([32, 32, 32, 255], (y * 16 + x) * 4);

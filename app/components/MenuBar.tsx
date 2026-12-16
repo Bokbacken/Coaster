@@ -17,6 +17,7 @@ type Props = {
   backCanvas: RefObject<CanvasHandle | null>;
   hasBack: boolean;
   projectName: string;
+  sharedProjectName: string | null;
   sharedProjectId: string | null;
   params: CoasterParams;
   nozzleSize: number;
@@ -48,7 +49,7 @@ type Props = {
   onAlignmentTargetChange: (target: "selection" | "plate") => void;
 };
 
-export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, onNozzleSizeChange, selectionCount, positionLocked, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
+export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, projectName, sharedProjectName, sharedProjectId, params, nozzleSize, colorLimit, amsCount, disabled, canvasBusy, arrangeDisabled, snapshot, designColorCount, palette, imageSelection, onRecolorImage, onOpen, onProjectIdentityChange, onParamsChange, onBusyChange, onImport, onPaletteChange, onAmsCountChange, onNozzleSizeChange, selectionCount, positionLocked, rotationStep, skewStep, alignmentTarget, onRotationStepChange, onSkewStepChange, onAlignmentTargetChange }: Props) {
   return (
     <nav className="app-menu" aria-label="Workspace menu">
       <details name="workspace-menu">
@@ -56,7 +57,7 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
         <div className="menu-popover file-menu-popover">
           <details>
             <summary>Projects and shared library</summary>
-            <ProjectControls canvas={canvas} backCanvas={backCanvas} hasBack={hasBack} projectName={projectName} sharedProjectId={sharedProjectId} params={params} colorLimit={colorLimit} disabled={disabled} onOpen={onOpen} onIdentityChange={onProjectIdentityChange} />
+            <ProjectControls canvas={canvas} backCanvas={backCanvas} hasBack={hasBack} projectName={projectName} sharedProjectName={sharedProjectName} sharedProjectId={sharedProjectId} params={params} colorLimit={colorLimit} disabled={disabled} onOpen={onOpen} onIdentityChange={onProjectIdentityChange} />
           </details>
           <details>
             <summary>Preview and export</summary>
@@ -68,7 +69,7 @@ export default function MenuBar({ canvas, selectionCanvas, backCanvas, hasBack, 
               <p>Final printable colors are checked before download.</p>
             </div>
             <Preview3D snapshot={snapshot} params={params} />
-            <ExportButton snapshot={snapshot} params={params} colorLimit={colorLimit} disabled={canvasBusy} onBusyChange={onBusyChange} />
+            <ExportButton snapshot={snapshot} params={params} projectName={projectName} nozzleSize={nozzleSize} colorLimit={colorLimit} disabled={canvasBusy} onBusyChange={onBusyChange} />
             <p className="export-note">Multi-color 3MF · Bambu Studio<br />Generated on your device. No uploads.</p>
           </details>
         </div>

@@ -63,6 +63,7 @@ export default function Home() {
   const [hasBack, setHasBack] = useState(false);
   const [projectName, setProjectName] = useState("Untitled coaster");
   const [sharedProjectId, setSharedProjectId] = useState<string | null>(null);
+  const [sharedProjectName, setSharedProjectName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [recoveryReady, setRecoveryReady] = useState(false);
@@ -137,6 +138,7 @@ export default function Home() {
             setHasBack(project.backCanvas !== undefined);
             setProjectName(recovery.projectName);
             setSharedProjectId(recovery.sharedProjectId);
+            setSharedProjectName(recovery.sharedProjectName);
             setSide(0);
             dirtySession.current = true;
             setRecoveryMessage(`Restored session from ${new Date(recovery.savedAt).toLocaleString()}.`);
@@ -163,7 +165,7 @@ export default function Home() {
           canvas: frontCanvas.current.getProjectCanvas(),
           ...(hasBack ? { backCanvas: backCanvas.current.getProjectCanvas() } : {}) });
         parseProject(project);
-        void writeRecoverySession(project, projectName, sharedProjectId)
+        void writeRecoverySession(project, projectName, sharedProjectId, sharedProjectName)
           .then(() => setRecoveryMessage("Autosaved"))
           .catch(() => setRecoveryMessage("Autosave is unavailable in this browser."));
       } catch {
@@ -171,7 +173,7 @@ export default function Home() {
       }
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [recoveryReady, params, colorLimit, hasBack, snapshots, canvasBusy, projectName, sharedProjectId]);
+  }, [recoveryReady, params, colorLimit, hasBack, snapshots, canvasBusy, projectName, sharedProjectId, sharedProjectName]);
 
   return (
     <div className="app-shell">
@@ -186,6 +188,7 @@ export default function Home() {
         backCanvas={backCanvas}
         hasBack={hasBack}
         projectName={projectName}
+        sharedProjectName={sharedProjectName}
         sharedProjectId={sharedProjectId}
         params={params}
         nozzleSize={nozzleSize}
@@ -219,11 +222,12 @@ export default function Home() {
           setHasBack(loadedHasBack);
           setProjectName(loadedName);
           setSharedProjectId(sharedId);
+          setSharedProjectName(sharedId ? loadedName : null);
           setSide(0);
           setTool("select");
           dirtySession.current = true;
         }}
-        onProjectIdentityChange={(name, sharedId) => { setProjectName(name); setSharedProjectId(sharedId); }}
+        onProjectIdentityChange={(name, sharedId) => { setProjectName(name); setSharedProjectId(sharedId); setSharedProjectName(sharedId ? name : null); }}
         onImport={async (image, colors, throughColor) => {
           if (!canvas.current) throw new Error("The editor is not ready yet.");
           await canvas.current.addImportedImage(image, colors, throughColor);
@@ -328,6 +332,7 @@ export default function Home() {
         </aside>
 
         <section className="drawing-panel" aria-label="Design workspace">
+          <label className="design-name-field">Design name<input type="text" maxLength={120} value={projectName} onChange={(event) => setProjectName(event.target.value)} aria-label="Design name" /></label>
           <div className="canvas-heading">
             <div className="canvas-actions" role="group" aria-label="Drawing side">
               <button type="button" disabled={busy || canvasBusy} aria-pressed={side === 0} onClick={() => setSide(0)}>Front</button>

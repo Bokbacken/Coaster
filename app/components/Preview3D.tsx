@@ -12,6 +12,11 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
   const [bottom, setBottom] = useState(false);
   const mirrored = previewFaceFlip(params.mirrorImage, bottom, bottom && params.doubleSided ? "back" : "front");
   const throughMirrored = previewFaceFlip(params.mirrorImage, bottom, "front");
+  const backFlipHorizontal = params.sameDesignBothSides && params.sameDesignFlipHorizontal;
+  const backFlipVertical = params.sameDesignBothSides && params.sameDesignFlipVertical;
+  const flipTransform = (horizontal: boolean, vertical: boolean) => horizontal || vertical
+    ? `translate(${horizontal ? WORKSPACE_SIZE - 2 * WORKSPACE_MARGIN : 0} ${vertical ? WORKSPACE_SIZE - 2 * WORKSPACE_MARGIN : 0}) scale(${horizontal ? -1 : 1} ${vertical ? -1 : 1})`
+    : undefined;
   const frontImage = snapshot?.image;
   const backImage = params.sameDesignBothSides
     ? snapshot?.surfaceOnlyImage ?? frontImage
@@ -21,7 +26,10 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
   const undersideView = bottom && params.doubleSided;
   const points = shapePoints({ ...params, diameter: Number.isFinite(params.diameter) ? params.diameter : 100, height: Number.isFinite(params.height) ? params.height : 80 }).map(([x, y]) => [undersideView ? 600 - x : x, y].join(",")).join(" ");
   const frontMaskFlip = params.mirrorImage !== undersideView;
-  const backMaskFlip = !frontMaskFlip;
+  const backMaskFlip = !frontMaskFlip !== backFlipHorizontal;
+  const surfaceTransform = flipTransform(mirrored !== (bottom && backFlipHorizontal), bottom && backFlipVertical);
+  const backMaskTransform = flipTransform(backMaskFlip, backFlipVertical);
+  const frontMaskTransform = flipTransform(frontMaskFlip, false);
   return (
     <section className="preview-section" aria-label="Live top-down preview">
       <div className="preview-heading"><h3>Print preview</h3><span>TOP-DOWN</span></div>
@@ -31,10 +39,10 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
           <mask id={mask} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} maskUnits="userSpaceOnUse" style={{ maskType: "alpha" }}>
             <polygon points={points} fill="white" />
             {params.extendBase && <>
-              {frontImage && <image href={frontImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={frontMaskFlip ? "translate(600 0) scale(-1 1)" : undefined} />}
-              {params.doubleSided && backImage && <image href={backImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={backMaskFlip ? "translate(600 0) scale(-1 1)" : undefined} />}
-              {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={frontMaskFlip ? "translate(600 0) scale(-1 1)" : undefined} />}
-              {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={backMaskFlip ? "translate(600 0) scale(-1 1)" : undefined} />}
+              {frontImage && <image href={frontImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={frontMaskTransform} />}
+              {params.doubleSided && backImage && <image href={backImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={backMaskTransform} />}
+              {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={frontMaskTransform} />}
+              {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={flipTransform(backMaskFlip, false)} />}
             </>}
           </mask>
         </defs>
@@ -43,7 +51,7 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
         <g clipPath={!params.extendBase ? `url(#${clip})` : undefined}>
           {backThroughImage && <image href={backThroughImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={!throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
           {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
-          {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={mirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
+          {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={surfaceTransform} />}
         </g>
         <polygon points={points} fill="none" stroke="#181813" strokeOpacity=".15" strokeWidth="2" />
       </svg>

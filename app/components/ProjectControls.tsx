@@ -10,6 +10,7 @@ type Props = {
   backCanvas: RefObject<CanvasHandle | null>;
   hasBack: boolean;
   projectName: string;
+  sharedProjectName: string | null;
   sharedProjectId: string | null;
   params: CoasterParams;
   colorLimit: number;
@@ -18,7 +19,7 @@ type Props = {
   onIdentityChange: (name: string, sharedId: string | null) => void;
 };
 
-export default function ProjectControls({ canvas, backCanvas, hasBack, projectName, sharedProjectId, params, colorLimit, disabled, onOpen, onIdentityChange }: Props) {
+export default function ProjectControls({ canvas, backCanvas, hasBack, projectName, sharedProjectName, sharedProjectId, params, colorLimit, disabled, onOpen, onIdentityChange }: Props) {
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
   const [library, setLibrary] = useState<{ id: string; name: string; kind: "project" | "3mf"; size: number }[]>([]);
@@ -83,7 +84,7 @@ export default function ProjectControls({ canvas, backCanvas, hasBack, projectNa
       const text = projectText();
       const name = window.prompt("Name this shared project:", projectName);
       if (!name?.trim()) return;
-      const updateExisting = !!sharedProjectId && name.trim() === projectName;
+      const updateExisting = !!sharedProjectId && name.trim() === (sharedProjectName ?? projectName);
       setWorking(true);
       const response = await fetch(updateExisting
         ? `/api/library/${encodeURIComponent(sharedProjectId)}?kind=project&name=${encodeURIComponent(name)}`

@@ -7,6 +7,7 @@ export interface RecoverySession {
   savedAt: number;
   projectName: string;
   sharedProjectId: string | null;
+  sharedProjectName: string | null;
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -38,15 +39,18 @@ async function transact<T>(mode: IDBTransactionMode, action: (store: IDBObjectSt
 export async function readRecoverySession(): Promise<RecoverySession | null> {
   const value = await transact<unknown>("readonly", (store) => store.get(RECORD));
   if (!value || typeof value !== "object") return null;
-  const record = value as { id?: unknown; project?: unknown; savedAt?: unknown; projectName?: unknown; sharedProjectId?: unknown };
+  const record = value as { id?: unknown; project?: unknown; savedAt?: unknown; projectName?: unknown; sharedProjectId?: unknown; sharedProjectName?: unknown };
   return record.id === RECORD && typeof record.project === "string" && typeof record.savedAt === "number" &&
-    typeof record.projectName === "string" && (record.sharedProjectId === null || typeof record.sharedProjectId === "string")
-    ? { project: record.project, savedAt: record.savedAt, projectName: record.projectName, sharedProjectId: record.sharedProjectId as string | null }
+    typeof record.projectName === "string" && (record.sharedProjectId === null || typeof record.sharedProjectId === "string") &&
+    (record.sharedProjectName === undefined || record.sharedProjectName === null || typeof record.sharedProjectName === "string")
+    ? { project: record.project, savedAt: record.savedAt, projectName: record.projectName,
+      sharedProjectId: record.sharedProjectId as string | null,
+      sharedProjectName: record.sharedProjectName === undefined ? record.sharedProjectId ? record.projectName : null : record.sharedProjectName as string | null }
     : null;
 }
 
-export async function writeRecoverySession(project: string, projectName: string, sharedProjectId: string | null): Promise<void> {
-  await transact("readwrite", (store) => store.put({ id: RECORD, project, projectName, sharedProjectId, savedAt: Date.now() }));
+export async function writeRecoverySession(project: string, projectName: string, sharedProjectId: string | null, sharedProjectName: string | null): Promise<void> {
+  await transact("readwrite", (store) => store.put({ id: RECORD, project, projectName, sharedProjectId, sharedProjectName, savedAt: Date.now() }));
 }
 
 export async function clearRecoverySession(): Promise<void> {

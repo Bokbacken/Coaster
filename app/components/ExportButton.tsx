@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { CoasterParams, DesignSnapshot } from "../utils/types";
 import { validateParams } from "../utils/validators";
 
-export default function ExportButton({ snapshot, params, colorLimit, disabled = false, onBusyChange }: { snapshot: DesignSnapshot | null; params: CoasterParams; colorLimit: number; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
+export default function ExportButton({ snapshot, params, projectName, nozzleSize, colorLimit, disabled = false, onBusyChange }: { snapshot: DesignSnapshot | null; params: CoasterParams; projectName: string; nozzleSize: number; colorLimit: number; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -13,7 +13,7 @@ export default function ExportButton({ snapshot, params, colorLimit, disabled = 
   async function exportFile(toLibrary = false) {
     if (busy || disabled || invalid || !snapshot) return;
     const name = toLibrary
-      ? window.prompt("Name this shared 3MF:", `coaster-${new Date().toISOString().slice(0, 10)}`)
+      ? window.prompt("Name this shared 3MF:", projectName)
       : null;
     if (toLibrary && !name?.trim()) return;
     setBusy(true);
@@ -31,7 +31,7 @@ export default function ExportButton({ snapshot, params, colorLimit, disabled = 
         return;
       }
       setMessage("Packaging geometry and filament settings…");
-      const blob = await generateCoaster3MF(meshes, params);
+      const blob = await generateCoaster3MF(meshes, params, { nozzleSize, projectName });
       if (toLibrary) {
         const response = await fetch(`/api/library?kind=3mf&name=${encodeURIComponent(name!)}`, {
           method: "POST",
@@ -46,7 +46,8 @@ export default function ExportButton({ snapshot, params, colorLimit, disabled = 
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `coaster_${Date.now()}.3mf`;
+        const safeName = projectName.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/g, "").slice(0, 100) || "coaster";
+        link.download = `${safeName}.3mf`;
         document.body.appendChild(link);
         link.click();
         link.remove();
