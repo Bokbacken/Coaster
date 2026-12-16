@@ -13,6 +13,7 @@ import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./utils/canvasSiz
 import { physicalScale } from "./utils/geometry";
 import { clearRecoverySession, readRecoverySession, writeRecoverySession } from "./utils/sessionRecovery";
 import { parseProject } from "./utils/project";
+import { DEFAULT_SOUND_TRACK_NOTES } from "./utils/soundTrack";
 
 const CoasterCanvas = dynamic(() => import("./components/CoasterCanvas"), {
   ssr: false,
@@ -48,6 +49,10 @@ export default function Home() {
   const [textShadowEnabled, setTextShadowEnabled] = useState(false);
   const [textShadowColor, setTextShadowColor] = useState("#202020");
   const [textShadowOffsetMm, setTextShadowOffsetMm] = useState(1);
+  const [soundTrackWidthMm, setSoundTrackWidthMm] = useState(7.5);
+  const [soundTrackHeightMm, setSoundTrackHeightMm] = useState(0.6);
+  const [soundTrackNotesText, setSoundTrackNotesText] = useState(DEFAULT_SOUND_TRACK_NOTES.map(({ name, lengthMm, spacingMm }) =>
+    `${name}, ${lengthMm}, ${spacingMm}`).join("\n"));
   const [textSelected, setTextSelected] = useState(false);
   const [snapshots, setSnapshots] = useState<[DesignSnapshot | null, DesignSnapshot | null]>([null, null]);
   const [histories, setHistories] = useState<[[boolean, boolean], [boolean, boolean]]>([[false, false], [false, false]]);
@@ -287,6 +292,17 @@ export default function Home() {
         <span className="text-warning">Fine or disconnected details may not print reliably. Slice and inspect the layer preview before printing.</span>
       </fieldset>
 
+      <fieldset className="text-controls toolbar-text-controls" disabled={busy || canvasBusy} aria-label="Sound track settings">
+        <button type="button" onClick={() => setTool("soundTrack")} aria-pressed={tool === "soundTrack"}>Add sound track</button>
+        <label htmlFor="sound-track-width">Track width</label>
+        <input id="sound-track-width" type="number" min={1} max={30} step={0.5} value={soundTrackWidthMm} onChange={(event) => setSoundTrackWidthMm(event.target.valueAsNumber)} /><span>mm</span>
+        <label htmlFor="sound-track-height">Ridge height</label>
+        <input id="sound-track-height" type="number" min={0.2} max={1} step={0.1} value={soundTrackHeightMm} onChange={(event) => setSoundTrackHeightMm(event.target.valueAsNumber)} /><span>mm</span>
+        <label htmlFor="sound-track-notes">Notes (name, length mm, spacing mm)</label>
+        <textarea id="sound-track-notes" rows={4} value={soundTrackNotesText} onChange={(event) => setSoundTrackNotesText(event.target.value)} />
+        <span className="text-help">Click to place; select to move, resize or rotate. Sound is a prototype—print and test it before tuning pitches.</span>
+      </fieldset>
+
       <main className="workspace">
         <aside className="tools-panel panel" aria-label="Drawing tools">
           <div className="section-heading"><span>01</span><h2>Tool settings</h2></div>
@@ -353,7 +369,7 @@ export default function Home() {
           </div>
           <div className="canvas-stage" style={{ pointerEvents: busy || canvasBusy ? "none" : undefined }} aria-busy={busy || canvasBusy}>
             {([0, 1] as const).map((index) => <div key={index} className="canvas-side" style={{ display: side === index ? undefined : "none" }}>
-              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textCircleMode={textCircleMode} textCircleRadiusMm={textCircleRadiusMm} textCircleAngle={textCircleAngle} textCircleClockwise={textCircleClockwise} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange}               onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup && old[index].positionLocked === value.positionLocked ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
+              <CoasterCanvas ref={index === 0 ? frontCanvas : backCanvas} face={index} active={side === index} disabled={busy} clipboard={clipboard} onClipboardChange={() => setHasClipboard(true)} onPaste={() => setTool("select")} params={params} tool={tool} color={color} brushSize={brushWidthMm * DESIGN_SIZE / physicalScale(params)} drawingShape={drawingShape} oppositeThroughImage={snapshots[index === 0 ? 1 : 0]?.throughColorImage} oppositeThroughColors={snapshots[index === 0 ? 1 : 0]?.throughColorColors} stamp={stamp} stampSize={stampSize} textValue={textValue} textSizeMm={textSizeMm} textFont={textFont} wordArtStyle={wordArtStyle} curvedText={curvedText} textInsetMm={textInsetMm} textPathMode={textPathMode} textCircleMode={textCircleMode} textCircleRadiusMm={textCircleRadiusMm} textCircleAngle={textCircleAngle} textCircleClockwise={textCircleClockwise} textPathPointCount={textPathPointCount} textSpacingMm={textSpacingMm} textShadowEnabled={textShadowEnabled} textShadowColor={textShadowColor} textShadowOffsetMm={textShadowOffsetMm} soundTrackSettings={{ widthMm: soundTrackWidthMm, ridgeHeightMm: soundTrackHeightMm, notesText: soundTrackNotesText }} onTextSelectionChange={side === index ? handleTextSelectionChange : undefined} onDrawingShapeSelectionChange={handleDrawingShapeSelectionChange}               onSelectionChange={(value) => setSelections((old) => old[index].count === value.count && old[index].canGroup === value.canGroup && old[index].canUngroup === value.canUngroup && old[index].positionLocked === value.positionLocked ? old : index === 0 ? [value, old[1]] : [old[0], value])} onSingleSelectionChange={(value) => setSingleSelections((old) => old[index] === value ? old : index === 0 ? [value, old[1]] : [old[0], value])} onImageSelectionChange={(value) => setImageSelections((old) => index === 0 ? [value, old[1]] : [old[0], value])} onChange={(value) => { if (value.lastAction !== "Empty design") dirtySession.current = true; setSnapshots((old) => index === 0 ? [value, old[1]] : [old[0], value]); }} onBusyChange={setCanvasBusy} onHistoryChange={(undo, redo) => setHistories((old) => index === 0 ? [[undo, redo], old[1]] : [old[0], [undo, redo]])} />
             </div>)}
           </div>
           <div className="canvas-footer"><span><span className="status-dot" /> {WORKSPACE_SIZE} × {WORKSPACE_SIZE} workspace · {DESIGN_SIZE} × {DESIGN_SIZE} design + {WORKSPACE_MARGIN} margin / side</span><span>Outer margin ±{outerMarginMm} mm</span></div>

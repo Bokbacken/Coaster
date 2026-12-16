@@ -14,6 +14,7 @@ import { imagePixelPalette, isImportedImageMetadata, remapImageColors } from "..
 import { drawingShapeSettings, isEditableDrawingShape, type EditableDrawingShape } from "../utils/drawingShape";
 import { nextPasteOffset, serializeSelection } from "../utils/objectClipboard";
 import type { ImageSelection } from "../utils/types";
+import { parseSoundTrackNotes, type SoundTrackSettings } from "../utils/soundTrack";
 
 export interface Props {
   face: 0 | 1;
@@ -42,6 +43,7 @@ export interface Props {
   textShadowEnabled: boolean;
   textShadowColor: string;
   textShadowOffsetMm: number;
+  soundTrackSettings: { widthMm: number; ridgeHeightMm: number; notesText: string };
   onTextSelectionChange?: (settings: EditableTextSettings | null) => void;
   onSingleSelectionChange?: (selected: boolean) => void;
   onSelectionChange?: (selection: SelectionCapabilities) => void;
@@ -58,7 +60,7 @@ export interface Props {
 }
 
 type Controller = CanvasHandle & { configure(): void; finishSpline(): void };
-type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; positionLocked?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; getObjects?: () => FabricObject[] };
+type ColoredObject = FabricObject & { coasterPalette?: string[]; throughColor?: boolean; importedImage?: boolean; positionLocked?: boolean; editableText?: EditableTextData; editableDrawingShape?: EditableDrawingShape; soundTrack?: SoundTrackSettings; getObjects?: () => FabricObject[] };
 type HistoryEntry = { json: string; action: string };
 const SIZE = DESIGN_SIZE;
 const EXPORT_SCALE = 2;
@@ -75,6 +77,7 @@ const hints: Record<Tool, string> = {
   eraser: "Drag to erase to transparency. Erasing flattens the current design; undo restores objects.",
   stamp: "Click to place a stamp. Use Select to move, resize, or rotate it.",
   text: "Click the workspace to place text. Select it afterward to rotate, move, or resize.",
+  soundTrack: "Click to place a single-color raised sound track. Select it to move, resize, or rotate it.",
 };
 
 const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(props, ref) {
@@ -234,7 +237,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const palette = () => {
         const colors = new Set<string>();
         const visit = (object: ColoredObject) => {
-          if (!object.visible || object.opacity === 0 || (object.excludeFromExport && object !== throughOverlay)) return;
+          if (!object.visible || object.opacity === 0 || object.soundTrack || (object.excludeFromExport && object !== throughOverlay)) return;
           // FabricImage's inherited default fill is not an actual painted color.
           if (!(object instanceof fabric.FabricImage)) {
             for (const value of [object.fill, object.strokeWidth > 0 ? object.stroke : null]) {
@@ -254,11 +257,12 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const raster = () => c.toCanvasElement(1, {
         width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
-        filter: (object) => !object.excludeFromExport,
+        filter: (object) => !object.excludeFromExport && !(object as ColoredObject).soundTrack,
       });
       const exportRaster = (filter: (object: ColoredObject) => boolean = () => true, includeThroughOverlay = false) => c.toCanvasElement(EXPORT_SCALE, {
         width: WORKSPACE_SIZE, height: WORKSPACE_SIZE, left: 0, top: 0,
         filter: (object) => (!object.excludeFromExport || (includeThroughOverlay && object === throughOverlay)) &&
+          !(object as ColoredObject).soundTrack &&
           filter(object as ColoredObject),
       });
       const emit = (action: string) => {
@@ -276,13 +280,17 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           } : {}),
           objectCount: objects().length,
           lastAction: action,
+          soundTracks: objects().flatMap((object) => {
+            const track = object as ColoredObject;
+            return track.soundTrack ? [{ settings: track.soundTrack, matrix: [...object.calcTransformMatrix()] as [number, number, number, number, number, number] }] : [];
+          }),
         });
       };
       emitSnapshot = emit;
       const commit = (action: string) => {
         if (locked || disposed) return false;
         try {
-          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked"]));
+          const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked", "soundTrack"]));
           emit(action);
           if (json !== history[historyIndex].json) {
             history.splice(historyIndex + 1);
@@ -644,7 +652,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       };
       const getProjectCanvas = () => {
         if (locked || drawing || disposed || propsRef.current.disabled) throw new Error("The drawing editor is busy.");
-        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked"])));
+        const result: unknown = JSON.parse(JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked", "soundTrack"])));
         return validateProjectCanvas(result);
       };
       const loadProjectCanvas = async (input: unknown) => {
@@ -676,7 +684,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
             c.remove(...previous);
             c.add(...incoming);
             configure();
-            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape"]));
+            const json = JSON.stringify(c.toObject(["coasterPalette", "throughColor", "importedImage", "editableText", "editableDrawingShape", "positionLocked", "soundTrack"]));
             emit("Open project");
             history.splice(0, history.length, { json, action: "Open project" });
             historyIndex = 0;
@@ -937,7 +945,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       const groupSelection = () => {
         if (locked || drawing || propsRef.current.disabled) return;
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
-        if (selected.length < 2 || selected.some((object) => hasThroughColor(object) || positionLocked(object))) return;
+        if (selected.length < 2 || selected.some((object) => hasThroughColor(object) || positionLocked(object) || (object as ColoredObject).soundTrack)) return;
         const stack = c.getObjects();
         const indices = selected.map((object) => stack.indexOf(object));
         const highestIndex = Math.max(...indices);
@@ -956,6 +964,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const selected = c.getActiveObjects().filter((object) => !object.excludeFromExport);
         const group = selected[0];
         if (selected.length !== 1 || !(group instanceof fabric.Group) || positionLocked(group) ||
+            (group as ColoredObject).soundTrack ||
             (group as ColoredObject).editableText || hasThroughColor(group)) return;
         const index = c.getObjects().indexOf(group);
         c.discardActiveObject();
@@ -1228,6 +1237,63 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           commit(settings.textPathMode || settings.textCircleMode || settings.curvedText ? "Place curved text" : "Place text");
           return;
         }
+        if (tool === "soundTrack") {
+          if (propsRef.current.face !== 0) {
+            setError("Sound tracks are currently supported on the front face only.");
+            return;
+          }
+          const settings = propsRef.current.soundTrackSettings;
+          if (!Number.isFinite(settings.widthMm) || settings.widthMm < 1 || settings.widthMm > 30 ||
+              !Number.isFinite(settings.ridgeHeightMm) || settings.ridgeHeightMm < 0.2 || settings.ridgeHeightMm > 1) {
+            setError("Sound-track width must be 1–30 mm and ridge height 0.2–1 mm.");
+            return;
+          }
+          let notes;
+          try {
+            notes = parseSoundTrackNotes(settings.notesText);
+          } catch (error) {
+            setError(error instanceof Error ? error.message : "Check the sound-track note settings.");
+            return;
+          }
+          const soundTrack: SoundTrackSettings = {
+            version: 1,
+            widthMm: settings.widthMm,
+            ridgeHeightMm: settings.ridgeHeightMm,
+            color: selectedColor(),
+            notes,
+          };
+          const mmPerPixel = physicalScale(propsRef.current.params) / SIZE;
+          const trackLengthPx = notes.reduce((sum, note) => sum + note.lengthMm, 0) / mmPerPixel;
+          const trackWidthPx = soundTrack.widthMm / mmPerPixel;
+          const children: FabricObject[] = [new fabric.Rect({
+            left: -trackLengthPx / 2, top: -trackWidthPx / 2,
+            width: trackLengthPx, height: trackWidthPx,
+            fill: soundTrack.color, opacity: 0.16, stroke: soundTrack.color,
+            strokeWidth: 1, strokeDashArray: [4, 3], originX: "left", originY: "top",
+          })];
+          let cursor = -trackLengthPx / 2;
+          for (const note of notes) {
+            const pitchPx = note.spacingMm / mmPerPixel;
+            const sectionPx = note.lengthMm / mmPerPixel;
+            for (let x = cursor + pitchPx * 0.75; x < cursor + sectionPx; x += pitchPx) {
+              children.push(new fabric.Line([x, -trackWidthPx / 2, x, trackWidthPx / 2], {
+                stroke: soundTrack.color, strokeWidth: 1.2,
+                selectable: false, evented: false,
+              }));
+            }
+            cursor += sectionPx;
+          }
+          const object = new fabric.Group(children, {
+            left: point.x, top: point.y, originX: "center", originY: "center",
+          }) as ColoredObject;
+          object.set("soundTrack", soundTrack);
+          object.setCoords();
+          c.add(object);
+          c.setActiveObject(object);
+          configure();
+          commit("Place sound track");
+          return;
+        }
         if (tool === "stamp") {
           const object = createStampObject(
             fabric,
@@ -1375,9 +1441,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const active = c.getActiveObject() as ColoredObject | undefined;
         propsRef.current.onSelectionChange?.({
           count: visibleSelected.length,
-          canGroup: visibleSelected.length > 1 && !visibleSelected.some((object) => hasThroughColor(object) || positionLocked(object)),
+          canGroup: visibleSelected.length > 1 && !visibleSelected.some((object) =>
+            hasThroughColor(object) || positionLocked(object) || (object as ColoredObject).soundTrack),
           canUngroup: visibleSelected.length === 1 && active instanceof fabric.Group &&
-            !(active as ColoredObject).editableText && !hasThroughColor(active) && !positionLocked(active),
+            !(active as ColoredObject).editableText && !(active as ColoredObject).soundTrack && !hasThroughColor(active) && !positionLocked(active),
           positionLocked: visibleSelected.length > 0 && visibleSelected.every(positionLocked),
         });
         imageSelectionToken = ++nextImageSelectionToken;

@@ -640,3 +640,28 @@ test("the mesher accepts high-resolution vector-rendered snapshots", async () =>
   assert.equal(empty.length, 1);
   await assert.rejects(meshFromRaster(new Uint8ClampedArray(4), size + 1, 1, [], params, manifold), /Invalid raster dimensions/);
 });
+
+test("sound-track ridges export as a separate colored solid and respect placement transforms", async () => {
+  const settings = { ...params, doubleSided: false, extendBase: false };
+  const track = {
+    settings: {
+      version: 1 as const, widthMm: 7.5, ridgeHeightMm: 0.6, color: "#FF0000",
+      notes: [{ name: "F4", lengthMm: 50, spacingMm: 0.45 }],
+    },
+    matrix: [0, 1, -1, 0, DESIGN_SIZE / 2, DESIGN_SIZE / 2] as [number, number, number, number, number, number],
+  };
+  const meshes = await meshFromRaster(new Uint8ClampedArray(4), 1, 1, [], settings, manifold, undefined, undefined, [track]);
+  const ridgeMesh = meshes.find((mesh) => mesh.color === "#FF0000");
+  assert(ridgeMesh);
+  const solid = toSolid(ridgeMesh);
+  try {
+    assert(solid.volume() > 0);
+    const z = ridgeMesh.vertices.filter((_, index) => index % 3 === 2);
+    assert(Math.abs(Math.max(...z) - (settings.totalThickness + track.settings.ridgeHeightMm)) < 1e-4);
+    assert(Math.abs(Math.min(...z) - settings.totalThickness) < 1e-4);
+    for (let index = 0; index < ridgeMesh.vertices.length; index += 3) {
+      assert(Math.abs(ridgeMesh.vertices[index]) < 30);
+      assert(Math.abs(ridgeMesh.vertices[index + 1]) < 30);
+    }
+  } finally { solid.delete(); }
+});

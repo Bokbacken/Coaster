@@ -72,7 +72,7 @@ export async function meshFromCanvas(snapshot: DesignSnapshot, params: CoasterPa
         throughColor: backThroughPixels ? { pixels: backThroughPixels, colors: backSnapshot!.throughColorColors! } : undefined } : undefined;
       const transfer = [pixels.buffer, ...(throughPixels ? [throughPixels.buffer] : []),
         ...(backPixels ? [backPixels.buffer] : []), ...(backThroughPixels ? [backThroughPixels.buffer] : [])];
-      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params, throughColor, back }, transfer);
+      worker.postMessage({ pixels, width: EXPORT_RASTER_SIZE, height: EXPORT_RASTER_SIZE, colors: snapshot.colors, params, throughColor, back, soundTracks: snapshot.soundTracks ?? [] }, transfer);
     } catch (error) {
       finish();
       reject(error);

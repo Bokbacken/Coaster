@@ -72,6 +72,25 @@ test("position locks round-trip on objects and reject non-boolean values", () =>
   assert.throws(() => validateProjectCanvas({ objects: [{ ...locked, lockMovementX: 1 }] }));
 });
 
+test("sound-track settings round-trip on groups and reject unsafe dimensions", () => {
+  const soundTrack = {
+    version: 1, widthMm: 7.5, ridgeHeightMm: 0.6, color: "#123456",
+    notes: [{ name: "F4", lengthMm: 12, spacingMm: 0.45 }],
+  };
+  const group = { type: "Group", objects: [], soundTrack };
+  assert.deepEqual(validateProjectCanvas({ objects: [group] }), { objects: [group] });
+  for (const invalid of [
+    { ...soundTrack, widthMm: 0 },
+    { ...soundTrack, ridgeHeightMm: 2 },
+    { ...soundTrack, notes: [{ name: "F4", lengthMm: -1, spacingMm: 0.45 }] },
+    { ...soundTrack, notes: [{ name: "F4", lengthMm: 201, spacingMm: 0.45 }] },
+    { ...soundTrack, extra: true },
+  ]) {
+    assert.throws(() => validateProjectCanvas({ objects: [{ ...group, soundTrack: invalid }] }));
+  }
+  assert.throws(() => validateProjectCanvas({ objects: [{ type: "Rect", soundTrack }] }));
+});
+
 test("import marker round trips and is restricted to boolean image metadata", () => {
   const input = project({ objects: [{ type: "Image", src: png, importedImage: true, throughColor: false, coasterPalette: ["#123456"] }] });
   assert.deepEqual(parse(input), input);

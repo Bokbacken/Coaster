@@ -1,3 +1,5 @@
+import type { SoundTrackPlacement } from "./soundTrack.ts";
+
 export type CoasterShape = "circle" | "triangle" | "roundedRect" | "cloud" | "polygon" | "star";
 
 export interface CoasterParams {
@@ -50,7 +52,7 @@ export const defaults: CoasterParams = {
   coreColor: "#202020",
 };
 
-export type Tool = "select" | "pencil" | "line" | "polygon" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text";
+export type Tool = "select" | "pencil" | "line" | "polygon" | "circle" | "spline" | "fill" | "eraser" | "stamp" | "text" | "soundTrack";
 export type DrawingShapeSettings = Pick<CoasterParams, "polygonSides" | "polygonEqualSides" | "compensateRounding" | "starPoints" | "starDepth" | "innerCornerRadius" | "outerCornerRadius"> & { shape: "polygon" | "star"; filled?: boolean };
 export type Stamp =
   | "heart" | "star" | "diamond" | "grid2x2" | "flower" | "club" | "spade"
@@ -86,6 +88,7 @@ export interface DesignSnapshot {
   throughColorColors?: string[];
   objectCount: number;
   lastAction: string;
+  soundTracks?: SoundTrackPlacement[];
   back?: DesignSnapshot;
 }
 

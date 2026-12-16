@@ -2,6 +2,7 @@ import { defaults, type CoasterParams } from "./types.ts";
 import { validateParams } from "./validators.ts";
 import { starDepthLimits } from "./geometry.ts";
 import { isEditableDrawingShape } from "./drawingShape.ts";
+import { isSoundTrackSettings } from "./soundTrack.ts";
 
 export interface ProjectFile {
   version: 1;
@@ -72,7 +73,7 @@ const objectKeys = new Set([
   "type", "version", ...numeric, ...boolean, ...Object.keys(enums),
   "fill", "stroke", "backgroundColor", "textBackgroundColor", "strokeDashArray",
   "shadow", "fontWeight", "text", "styles", "path", "objects", "src", "crossOrigin",
-  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText", "editableDrawingShape", "positionLocked",
+  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText", "editableDrawingShape", "positionLocked", "soundTrack",
 ]);
 
 function validatePng(value: unknown) {
@@ -159,6 +160,8 @@ export function validateProjectCanvas(canvas: unknown): unknown {
     }
     if (value.editableDrawingShape !== undefined &&
         (value.type !== "Path" || !isEditableDrawingShape(value.editableDrawingShape))) fail();
+    if (value.soundTrack !== undefined &&
+        (depth !== 1 || value.type !== "Group" || !isSoundTrackSettings(value.soundTrack))) fail();
     if (value.fontWeight !== undefined && value.fontWeight !== "normal" &&
         value.fontWeight !== "bold" && (typeof value.fontWeight !== "number" ||
           !Number.isFinite(value.fontWeight) || value.fontWeight < 100 || value.fontWeight > 900)) fail();

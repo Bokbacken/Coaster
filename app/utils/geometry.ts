@@ -1,6 +1,7 @@
 import { defaults, type ColorMesh, type CoasterParams, type DrawingShapeSettings } from "./types.ts";
 import type { CrossSection, Manifold, ManifoldToplevel } from "manifold-3d";
 import { DESIGN_SIZE, WORKSPACE_MARGIN, WORKSPACE_SIZE } from "./canvasSize.ts";
+import { isSoundTrackSettings, type SoundTrackPlacement } from "./soundTrack.ts";
 
 type Point = [number, number];
 const stablePoints = (points: Point[]): Point[] =>
@@ -372,6 +373,7 @@ export async function meshFromRaster(
   params: CoasterParams, manifold: ManifoldToplevel,
   throughColor?: { pixels: Uint8ClampedArray; colors: string[] },
   back?: { pixels: Uint8ClampedArray; colors: string[]; throughColor?: { pixels: Uint8ClampedArray; colors: string[] } },
+  soundTracks: SoundTrackPlacement[] = [],
 ): Promise<ColorMesh[]> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
       width > WORKSPACE_SIZE * 2 || height > WORKSPACE_SIZE * 2 || rgba.length !== width * height * 4) {
@@ -404,6 +406,7 @@ export async function meshFromRaster(
   const { labels } = front;
   const through = throughColor ? labelRaster(throughColor.pixels, throughColor.colors) : undefined;
   const backThrough = back?.throughColor ? labelRaster(back.throughColor.pixels, back.throughColor.colors) : undefined;
+  if (!Array.isArray(soundTracks) || soundTracks.length > 100) throw new Error("Invalid sound-track settings.");
   const throughLayers = [
     ...(through ? [{ ...through, flip: params.mirrorImage }] : []),
     ...(params.doubleSided && backThrough ? [{ ...backThrough, flip: !params.mirrorImage }] : []),
@@ -483,6 +486,69 @@ export async function meshFromRaster(
         pieces.push({ color: layer.palette[i], solid });
         throughCut = throughCut ? own(manifold.Manifold.union([throughCut, solid])) : solid;
       }
+    }
+    for (const track of soundTracks) {
+      if (!track || !isSoundTrackSettings(track.settings) || !Array.isArray(track.matrix) || track.matrix.length !== 6 ||
+          track.matrix.some((value) => !Number.isFinite(value) || Math.abs(value) > 10000)) {
+        throw new Error("Invalid sound-track settings.");
+      }
+      const [a, b, c, d, e, f] = track.matrix;
+      const determinant = a * d - b * c;
+      if (Math.abs(determinant) < 1e-8) throw new Error("Sound track must not be collapsed.");
+      const totalLength = track.settings.notes.reduce((sum, note) => sum + note.lengthMm, 0);
+      const halfLengthPx = totalLength / (2 * scale);
+      const halfWidthPx = track.settings.widthMm / (2 * scale);
+      const bound = (x: number, y: number) => [a * x + c * y + e, b * x + d * y + f];
+      const corners = [
+        bound(-halfLengthPx, -halfWidthPx), bound(-halfLengthPx, halfWidthPx),
+        bound(halfLengthPx, -halfWidthPx), bound(halfLengthPx, halfWidthPx),
+      ];
+      if (corners.some(([x, y]) => Math.abs((x - DESIGN_SIZE / 2) * scale) > 500 ||
+          Math.abs((DESIGN_SIZE / 2 - y) * scale) > 500)) throw new Error("Sound track is too far from the coaster.");
+      const profile: Point[] = [[-totalLength / 2, 0]];
+      let cursor = -totalLength / 2;
+      for (const note of track.settings.notes) {
+        const sectionEnd = cursor + note.lengthMm;
+        while (cursor < sectionEnd - 1e-8) {
+          const step = Math.min(note.spacingMm, sectionEnd - cursor);
+          const peak = cursor + step * 0.75;
+          if (peak - profile[profile.length - 1][0] > 1e-8 || profile[profile.length - 1][1] !== track.settings.ridgeHeightMm) {
+            profile.push([peak, track.settings.ridgeHeightMm]);
+          }
+          cursor += step;
+          profile.push([cursor, 0]);
+        }
+      }
+      const ridgeSection = own(new manifold.CrossSection([profile.reverse()]));
+      const ridgePrism = own(ridgeSection.extrude(track.settings.widthMm));
+      const sourceMesh = ridgePrism.getMesh();
+      const vertices: number[] = [];
+      for (let i = 0; i < sourceMesh.vertProperties.length / sourceMesh.numProp; i++) {
+        const localX = sourceMesh.vertProperties[i * sourceMesh.numProp] / scale;
+        const ridgeZ = sourceMesh.vertProperties[i * sourceMesh.numProp + 1];
+        const localY = (sourceMesh.vertProperties[i * sourceMesh.numProp + 2] - track.settings.widthMm / 2) / scale;
+        const worldX = a * localX + c * localY + e;
+        const worldY = b * localX + d * localY + f;
+        vertices.push(
+          (worldX - DESIGN_SIZE / 2) * scale,
+          (DESIGN_SIZE / 2 - worldY) * scale,
+          params.totalThickness + ridgeZ,
+        );
+      }
+      const triangles = Array.from(sourceMesh.triVerts);
+      if (determinant < 0) {
+        for (let i = 0; i < triangles.length; i += 3) [triangles[i + 1], triangles[i + 2]] = [triangles[i + 2], triangles[i + 1]];
+      }
+      const transformed = own(new manifold.Manifold(new manifold.Mesh({
+        numProp: 3,
+        vertProperties: new Float32Array(vertices),
+        triVerts: new Uint32Array(triangles),
+        mergeFromVert: sourceMesh.mergeFromVert,
+        mergeToVert: sourceMesh.mergeToVert,
+      })));
+      const clip = own(footprint.extrude(track.settings.ridgeHeightMm).translate([0, 0, params.totalThickness]));
+      const clipped = own(transformed.intersect(clip));
+      if (!clipped.isEmpty()) pieces.push({ color: track.settings.color.toUpperCase(), solid: clipped });
     }
     const full = own(footprint.extrude(params.totalThickness));
     const cut = pieces.length ? own(manifold.Manifold.union(pieces.map((p) => p.solid))) : null;
