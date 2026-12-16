@@ -107,6 +107,9 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
     groupSelection: () => controllerRef.current?.groupSelection(),
     ungroupSelection: () => controllerRef.current?.ungroupSelection(),
     togglePositionLock: () => controllerRef.current?.togglePositionLock(),
+    updateSelectedStyle: (settings) => controllerRef.current?.updateSelectedStyle(settings),
+    updateSelectedSoundTrack: (settings) => controllerRef.current?.updateSelectedSoundTrack(settings),
+    updateSelectedSpline: (points) => controllerRef.current?.updateSelectedSpline(points),
     getProjectCanvas: () => {
       if (!controllerRef.current) throw new Error("The drawing editor is not ready.");
       return controllerRef.current.getProjectCanvas();
@@ -1625,6 +1628,10 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const selected = c.getActiveObjects();
         const visibleSelected = selected.filter((object) => !object.excludeFromExport);
         const active = c.getActiveObject() as ColoredObject | undefined;
+        if (active && (handles.includes(active) || splineHandles.includes(active))) {
+          draggingHandle = true;
+          return;
+        }
         propsRef.current.onSelectionChange?.({
           count: visibleSelected.length,
           canGroup: visibleSelected.length > 1 && !visibleSelected.some((object) =>
@@ -1851,6 +1858,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         redo: () => { void restore(1); },
         clear, deleteSelection, copySelection: copyFromButton, pasteSelection, moveSelection, togglePositionLock,
         alignSelection, distributeSelection, groupSelection, ungroupSelection, transformSelection, configure, finishSpline,
+        updateSelectedStyle, updateSelectedSoundTrack, updateSelectedSpline,
         getProjectCanvas, loadProjectCanvas, addImportedImage, recolorImportedImage,
       };
       configure();

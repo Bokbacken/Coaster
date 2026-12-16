@@ -73,7 +73,7 @@ const objectKeys = new Set([
   "type", "version", ...numeric, ...boolean, ...Object.keys(enums),
   "fill", "stroke", "backgroundColor", "textBackgroundColor", "strokeDashArray",
   "shadow", "fontWeight", "text", "styles", "path", "objects", "src", "crossOrigin",
-  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText", "editableDrawingShape", "positionLocked", "soundTrack",
+  "filters", "resizeFilter", "coasterPalette", "layoutManager", "editableText", "editableDrawingShape", "editableSpline", "positionLocked", "soundTrack",
 ]);
 
 function validatePng(value: unknown) {
@@ -160,6 +160,16 @@ export function validateProjectCanvas(canvas: unknown): unknown {
     }
     if (value.editableDrawingShape !== undefined &&
         (value.type !== "Path" || !isEditableDrawingShape(value.editableDrawingShape))) fail();
+    if (value.editableSpline !== undefined) {
+      const data = value.editableSpline;
+      if (value.type !== "Path" || !record(data)) fail();
+      keys(data, new Set(["points", "mmPerPixel"]));
+      if (typeof data.mmPerPixel !== "number" || !Number.isFinite(data.mmPerPixel) ||
+          data.mmPerPixel < 0.001 || data.mmPerPixel > 100 ||
+          !Array.isArray(data.points) || data.points.length < 5 || data.points.length > 128 ||
+          data.points.some((point: unknown) => !Array.isArray(point) || point.length !== 2 ||
+            point.some((n: unknown) => typeof n !== "number" || !Number.isFinite(n) || Math.abs(n) > 100000))) fail();
+    }
     if (value.soundTrack !== undefined &&
         (depth !== 1 || value.type !== "Group" || !isSoundTrackSettings(value.soundTrack))) fail();
     if (value.fontWeight !== undefined && value.fontWeight !== "normal" &&
