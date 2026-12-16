@@ -196,10 +196,28 @@ test("reused back artwork supports independent horizontal and vertical flips", a
     const red = meshes.find((mesh) => mesh.color === "#FF0000")!;
     const frontX = center(red, settings.totalThickness, 0), frontY = center(red, settings.totalThickness, 1);
     const backX = center(red, 0, 0), backY = center(red, 0, 1);
-    assert(Math.abs(backX - (flipHorizontal ? frontX : -frontX)) < 1e-5);
+    assert(Math.abs(backX - (flipHorizontal ? -frontX : frontX)) < 1e-5);
     assert(Math.abs(backY - (flipVertical ? -frontY : frontY)) < 1e-5,
       `${flipHorizontal}/${flipVertical}: front y ${frontY}, back y ${backY}`);
   }
+});
+
+test("extended bases do not duplicate a side loop when reused artwork is vertically flipped", async () => {
+  const width = 16, pixels = new Uint8ClampedArray(width * width * 4);
+  for (let y = 6; y < 10; y++) for (let x = 6; x < 16; x++) {
+    pixels.set([255, 0, 0, 255], (y * width + x) * 4);
+  }
+  const settings = { ...params, shape: "circle" as const, doubleSided: true, extendBase: true,
+    sameDesignBothSides: true, sameDesignFlipHorizontal: false, sameDesignFlipVertical: true };
+  const meshes = await meshFromRaster(pixels, width, width, ["#FF0000"], settings, manifold);
+  const base = toSolid(meshes.find((mesh) => mesh.color === settings.supportColor)!);
+  try {
+    const xs = meshes.flatMap((mesh) => mesh.vertices.filter((_, index) => index % 3 === 0));
+    const edge = settings.diameter / 2;
+    assert(Math.max(...xs) > edge + 1);
+    assert(Math.min(...xs) > -edge - 1);
+    assert(base.volume() > 0);
+  } finally { base.delete(); }
 });
 
 test("support-colored through pixels replace a differently colored core", async () => {

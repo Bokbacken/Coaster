@@ -333,7 +333,9 @@ function rejectUnsupportedExternalIslands(
     ? [
       { x: params.mirrorImage, y: false },
       {
-        x: !params.mirrorImage !== (params.sameDesignBothSides && params.sameDesignFlipHorizontal),
+        x: params.sameDesignBothSides
+          ? params.mirrorImage !== params.sameDesignFlipHorizontal
+          : !params.mirrorImage,
         y: params.sameDesignBothSides && params.sameDesignFlipVertical,
       },
     ]
@@ -415,7 +417,9 @@ export async function meshFromRaster(
     { ...front, flip: params.mirrorImage, flipY: false, bottom: false },
     ...(params.doubleSided ? [{
       ...backSurface,
-      flip: !params.mirrorImage !== (params.sameDesignBothSides && params.sameDesignFlipHorizontal),
+      flip: params.sameDesignBothSides
+        ? params.mirrorImage !== params.sameDesignFlipHorizontal
+        : !params.mirrorImage,
       flipY: params.sameDesignBothSides && params.sameDesignFlipVertical,
       bottom: true,
     }] : []),
