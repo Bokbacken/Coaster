@@ -15,6 +15,7 @@ import { drawingShapeSettings, isEditableDrawingShape, type EditableDrawingShape
 import { nextPasteOffset, serializeSelection } from "../utils/objectClipboard";
 import type { ImageSelection } from "../utils/types";
 import { isSoundTrackSettings, parseSoundTrackNotes, type SoundTrackSettings } from "../utils/soundTrack";
+import { createSelectionGesture } from "../utils/selectionGesture";
 
 export interface Props {
   face: 0 | 1;
@@ -1634,6 +1635,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           draggingHandle = true;
           return;
         }
+        if (selectionGesture.defer()) return;
         propsRef.current.onSelectionChange?.({
           count: visibleSelected.length,
           canGroup: visibleSelected.length > 1 && !visibleSelected.some((object) =>
@@ -1793,6 +1795,11 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         commit("Move text control point");
       };
       const textChanged = () => commit("Edit text");
+      const selectionGesture = createSelectionGesture(selectionChanged);
+      const selectionPointerDown = ({ e }: TPointerEventInfo<TPointerEvent>) => {
+        if (propsRef.current.tool === "select" && (!("button" in e) || e.button === 0)) selectionGesture.begin();
+      };
+      const selectionPointerUp = () => selectionGesture.end();
       const contextMenu = (event: Event) => event.preventDefault();
       const editableTarget = (target: EventTarget | null) => target instanceof Element &&
         !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
@@ -1838,6 +1845,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           clear();
         }
       };
+      c.on("mouse:down:before", selectionPointerDown);
       c.on("mouse:down", down);
       c.on("mouse:move", move);
       c.on("mouse:up", up);
@@ -1850,6 +1858,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
       c.on("selection:updated", selectionChanged);
       c.on("selection:cleared", selectionChanged);
       c.on("mouse:up", handleUp);
+      c.on("mouse:up", selectionPointerUp);
       c.on("text:changed", textChanged);
       c.upperCanvasEl.addEventListener("contextmenu", contextMenu);
       window.addEventListener("keydown", keyDown);
@@ -1875,6 +1884,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         window.removeEventListener("copy", copy);
         window.removeEventListener("paste", paste);
         c.upperCanvasEl.removeEventListener("contextmenu", contextMenu);
+        c.off("mouse:down:before", selectionPointerDown);
         c.off("mouse:down", down);
         c.off("mouse:move", move);
         c.off("mouse:up", up);
@@ -1887,6 +1897,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         c.off("selection:updated", selectionChanged);
         c.off("selection:cleared", selectionChanged);
         c.off("mouse:up", handleUp);
+        c.off("mouse:up", selectionPointerUp);
         c.off("text:changed", textChanged);
       };
     }).catch(() => {
