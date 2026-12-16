@@ -9,6 +9,7 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
   if (typeof params.extendBase !== "boolean") errors.push("Choose whether artwork extends the base.");
   if (typeof params.polygonEqualSides !== "boolean" || typeof params.compensateRounding !== "boolean") errors.push("Choose valid polygon and rounding options.");
   if (typeof params.doubleSided !== "boolean" || typeof params.sameDesignBothSides !== "boolean" ||
+      typeof params.sameDesignFlipHorizontal !== "boolean" || typeof params.sameDesignFlipVertical !== "boolean" ||
       typeof params.mirrorImage !== "boolean") errors.push("Choose valid printing-side options.");
   if (params.sameDesignBothSides && !params.doubleSided) errors.push("Matching front and back artwork requires double-sided printing.");
   if (params.shape === "roundedRect") dimensions.push(height, params.cornerRadius);
@@ -20,9 +21,9 @@ export function validateParams(params: CoasterParams): { errors: string[]; warni
     return { errors: ["Enter a valid number in every dimension field."], warnings };
   }
   if (!["circle", "triangle", "roundedRect", "cloud", "polygon", "star"].includes(params.shape)) errors.push("Choose a supported shape.");
-  if (diameter < 50 || diameter > 200) errors.push("Width / diameter must be 50–200 mm.");
-  if (params.shape === "roundedRect" && (height < 50 || height > 200)) errors.push("Height must be 50–200 mm.");
-  if (params.shape === "polygon" && !params.polygonEqualSides && (polygonHeight(params) < 20 || polygonHeight(params) > 250)) errors.push("Polygon height must be 20–250 mm.");
+  if (diameter < 10 || diameter > 200) errors.push("Width / diameter must be 10–200 mm.");
+  if (params.shape === "roundedRect" && (height < 10 || height > 200)) errors.push("Height must be 10–200 mm.");
+  if (params.shape === "polygon" && !params.polygonEqualSides && (polygonHeight(params) < 10 || polygonHeight(params) > 250)) errors.push("Polygon height must be 10–250 mm.");
   if ((params.shape === "triangle" || params.shape === "roundedRect") && (params.cornerRadius < 0 ||
       (params.shape === "roundedRect" && params.cornerRadius > Math.min(diameter, height) / 2) ||
       (params.shape === "triangle" && params.cornerRadius > diameter * Math.sqrt(3) / 6))) {

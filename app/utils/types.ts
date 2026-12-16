@@ -18,6 +18,8 @@ export interface CoasterParams {
   layerHeight: number;
   doubleSided: boolean;
   sameDesignBothSides: boolean;
+  sameDesignFlipHorizontal: boolean;
+  sameDesignFlipVertical: boolean;
   mirrorImage: boolean;
   supportColor: string;
   coreColor: string;
@@ -41,6 +43,8 @@ export const defaults: CoasterParams = {
   layerHeight: 0.2,
   doubleSided: false,
   sameDesignBothSides: false,
+  sameDesignFlipHorizontal: false,
+  sameDesignFlipVertical: false,
   mirrorImage: false,
   supportColor: "#202020",
   coreColor: "#202020",

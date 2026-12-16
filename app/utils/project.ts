@@ -33,10 +33,10 @@ const paramKeys = new Set([
   "shape", "diameter", "height", "cornerRadius", "extendBase", "totalThickness", "colorDepth", "layerHeight",
   "doubleSided", "mirrorImage", "supportColor", "coreColor", "polygonSides", "starPoints", "starDepth",
   "innerCornerRadius", "outerCornerRadius",
-  "polygonEqualSides", "compensateRounding", "sameDesignBothSides",
+  "polygonEqualSides", "compensateRounding", "sameDesignBothSides", "sameDesignFlipHorizontal", "sameDesignFlipVertical",
 ]);
 const polygonParamKeys = new Set(["polygonSides", "starPoints", "starDepth", "innerCornerRadius", "outerCornerRadius"]);
-const newParamKeys = new Set(["polygonEqualSides", "compensateRounding", "sameDesignBothSides"]);
+const newParamKeys = new Set(["polygonEqualSides", "compensateRounding", "sameDesignBothSides", "sameDesignFlipHorizontal", "sameDesignFlipVertical"]);
 const previousParamKeys = new Set([...paramKeys].filter((key) => !polygonParamKeys.has(key) && !newParamKeys.has(key)));
 const noCoreColorParamKeys = new Set([...previousParamKeys].filter((key) => key !== "coreColor"));
 const legacyParamKeys = new Set([...previousParamKeys].filter((key) =>
@@ -234,6 +234,8 @@ export function parseProject(text: string): ProjectFile {
     polygonEqualSides: rawParams.polygonEqualSides ?? (rawParams.shape === "polygon" ? false : defaults.polygonEqualSides),
     compensateRounding: rawParams.compensateRounding ?? false,
     sameDesignBothSides: rawParams.sameDesignBothSides ?? false,
+    sameDesignFlipHorizontal: rawParams.sameDesignFlipHorizontal ?? false,
+    sameDesignFlipVertical: rawParams.sameDesignFlipVertical ?? false,
     cornerRadius: isLegacy
       ? rawParams.shape === "roundedRect" ? 0.15 * Math.min(rawParams.diameter as number, rawParams.height as number) : 0
       : rawParams.cornerRadius,

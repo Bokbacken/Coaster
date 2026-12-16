@@ -28,11 +28,11 @@ export default function ParameterPanel({ params, onChange, palette }: {
           <button type="button" key={id} aria-pressed={params.shape === id} className={`shape-button ${params.shape === id ? "active" : ""}`} onClick={() => update("shape", id)}><span aria-hidden="true">{icon}</span>{label}</button>
         ))}
       </div>
-      {numeric("diameter", params.shape === "circle" ? "Diameter" : params.shape === "star" ? "Nominal tip circle diameter" : "Width", 50, 200, 1)}
-      {params.shape === "roundedRect" && numeric("height", "Height", 50, 200, 1)}
+      {numeric("diameter", params.shape === "circle" ? "Diameter" : params.shape === "star" ? "Nominal tip circle diameter" : "Width", 10, 200, 1)}
+      {params.shape === "roundedRect" && numeric("height", "Height", 10, 200, 1)}
       {params.shape === "polygon" && (params.polygonEqualSides
         ? <label className="number-control">Derived height<span><input type="number" value={Number.isFinite(derivedHeight) ? Number(derivedHeight.toFixed(3)) : ""} readOnly /><span>mm</span></span></label>
-        : <label className="number-control">Height<span><input type="number" min={20} max={250} step={0.1} value={Number.isFinite(derivedHeight) ? Number(derivedHeight.toFixed(3)) : ""} onChange={(event) => onChange(polygonWithHeight(params, event.target.valueAsNumber))} /><span>mm</span></span></label>)}
+        : <label className="number-control">Height<span><input type="number" min={10} max={250} step={0.1} value={Number.isFinite(derivedHeight) ? Number(derivedHeight.toFixed(3)) : ""} onChange={(event) => onChange(polygonWithHeight(params, event.target.valueAsNumber))} /><span>mm</span></span></label>)}
       {(params.shape === "triangle" || params.shape === "roundedRect") && numeric(
         "cornerRadius", "Corner radius", 0,
         params.shape === "triangle" ? params.diameter * Math.sqrt(3) / 6 : Math.min(params.diameter, params.height) / 2, 0.5,
@@ -59,7 +59,12 @@ export default function ParameterPanel({ params, onChange, palette }: {
       <div className="options">
         <label><input type="checkbox" checked={params.extendBase} onChange={(event) => update("extendBase", event.target.checked)} /><span>Extend base to artwork<small>Support overhangs inside the 800 × 800 workspace</small></span></label>
         <label><input type="checkbox" checked={params.doubleSided} onChange={(event) => onChange({ ...params, doubleSided: event.target.checked, sameDesignBothSides: event.target.checked ? params.sameDesignBothSides : false })} /><span>Double-sided<small>Enable artwork on the back</small></span></label>
-        {params.doubleSided && <label><input type="checkbox" checked={params.sameDesignBothSides} onChange={(event) => update("sameDesignBothSides", event.target.checked)} /><span>Same design on both sides<small>Design once; use the front artwork on both sides</small></span></label>}
+        {params.doubleSided && <><label><input type="checkbox" checked={params.sameDesignBothSides} onChange={(event) => update("sameDesignBothSides", event.target.checked)} /><span>Same design on both sides<small>Design once; use the front artwork on both sides</small></span></label>
+          {params.sameDesignBothSides && <>
+            <label><input type="checkbox" checked={params.sameDesignFlipHorizontal} onChange={(event) => update("sameDesignFlipHorizontal", event.target.checked)} /><span>Flip back horizontally</span></label>
+            <label><input type="checkbox" checked={params.sameDesignFlipVertical} onChange={(event) => update("sameDesignFlipVertical", event.target.checked)} /><span>Flip back vertically</span></label>
+          </>}
+        </>}
         <label><input type="checkbox" checked={params.mirrorImage} onChange={(event) => update("mirrorImage", event.target.checked)} /><span>Mirror design<small>Flip all artwork horizontally; does not make colors run through the coaster. For that, use Image → Image colors through entire coaster.</small></span></label>
       </div>
       {(errors.length > 0 || warnings.length > 0) && <div className="validation" aria-live="polite">{errors.map((error) => <p className="error" key={error}>{error}</p>)}{warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}
