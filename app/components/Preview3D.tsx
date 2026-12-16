@@ -5,6 +5,8 @@ import { shapePoints } from "../utils/geometry";
 import type { CoasterParams, DesignSnapshot } from "../utils/types";
 import { WORKSPACE_MARGIN, WORKSPACE_SIZE } from "../utils/canvasSize";
 import { previewFaceFlip } from "../utils/canvasTools";
+import { physicalScale } from "../utils/geometry";
+import { soundTrackRidgeLines } from "../utils/soundTrack";
 
 export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapshot | null; params: CoasterParams }) {
   const mask = useId().replaceAll(":", "");
@@ -30,6 +32,8 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
   const surfaceTransform = flipTransform(mirrored !== (bottom && backFlipHorizontal), bottom && backFlipVertical);
   const backMaskTransform = flipTransform(backMaskFlip, backFlipVertical);
   const frontMaskTransform = flipTransform(frontMaskFlip, false);
+  const soundTracks = !bottom ? snapshot?.soundTracks ?? [] : [];
+  const mmPerPixel = physicalScale(params) / 600;
   return (
     <section className="preview-section" aria-label="Live top-down preview">
       <div className="preview-heading"><h3>Print preview</h3><span>TOP-DOWN</span></div>
@@ -53,6 +57,24 @@ export default function Preview3D({ snapshot, params }: { snapshot: DesignSnapsh
           {snapshot?.throughColorImage && <image href={snapshot.throughColorImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={throughMirrored ? "translate(600 0) scale(-1 1)" : undefined} />}
           {surfaceImage && (!bottom || params.doubleSided) && <image href={surfaceImage} x={-WORKSPACE_MARGIN} y={-WORKSPACE_MARGIN} width={WORKSPACE_SIZE} height={WORKSPACE_SIZE} transform={surfaceTransform} />}
         </g>
+        {!bottom && soundTracks.map(({ settings, matrix }, index) => {
+          const [a, b, c, d, e, f] = matrix;
+          const totalLengthPx = settings.notes.reduce((sum, note) => sum + note.lengthMm, 0) / mmPerPixel;
+          const widthPx = settings.widthMm / mmPerPixel;
+          const transform = `matrix(${a} ${b} ${c} ${d} ${e - WORKSPACE_MARGIN} ${f - WORKSPACE_MARGIN})`;
+          const ridgeLines = soundTrackRidgeLines(settings, mmPerPixel);
+          const strokeWidth = Math.max(1, Math.min(5, 0.3 / mmPerPixel));
+          return <g key={`${index}-${settings.color}`} transform={transform}>
+            <rect x={-totalLengthPx / 2} y={-widthPx / 2} width={totalLengthPx} height={widthPx}
+              fill={settings.color} fillOpacity=".24" stroke={settings.color} strokeWidth={strokeWidth * 0.7} />
+            {ridgeLines.map((x, ridgeIndex) => <g key={ridgeIndex}>
+              <line x1={x} x2={x} y1={-widthPx / 2} y2={widthPx / 2}
+                stroke="#151515" strokeOpacity=".55" strokeWidth={strokeWidth * 2.2} />
+              <line x1={x} x2={x} y1={-widthPx / 2} y2={widthPx / 2}
+                stroke={settings.color} strokeWidth={strokeWidth} />
+            </g>)}
+          </g>;
+        })}
         <polygon points={points} fill="none" stroke="#181813" strokeOpacity=".15" strokeWidth="2" />
       </svg>
       <div className="preview-views" role="group" aria-label="Preview side"><button type="button" className={!bottom ? "active" : ""} aria-pressed={!bottom} onClick={() => setBottom(false)}>Top</button><button type="button" className={bottom ? "active" : ""} aria-pressed={bottom} onClick={() => setBottom(true)}>Underside</button></div>
