@@ -45,7 +45,8 @@ export async function readRecoverySession(): Promise<RecoverySession | null> {
     (record.sharedProjectName === undefined || record.sharedProjectName === null || typeof record.sharedProjectName === "string")
     ? { project: record.project, savedAt: record.savedAt, projectName: record.projectName,
       sharedProjectId: record.sharedProjectId as string | null,
-      sharedProjectName: record.sharedProjectName === undefined ? record.sharedProjectId ? record.projectName : null : record.sharedProjectName as string | null }
+      sharedProjectName: record.sharedProjectId === null ? null :
+        record.sharedProjectName === undefined ? record.projectName : record.sharedProjectName as string | null }
     : null;
 }
 

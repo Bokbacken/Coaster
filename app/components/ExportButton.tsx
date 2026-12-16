@@ -31,7 +31,8 @@ export default function ExportButton({ snapshot, params, projectName, nozzleSize
         return;
       }
       setMessage("Packaging geometry and filament settings…");
-      const blob = await generateCoaster3MF(meshes, params, { nozzleSize, projectName });
+      const exportName = toLibrary ? name!.trim() : projectName;
+      const blob = await generateCoaster3MF(meshes, params, { nozzleSize, projectName: exportName });
       if (toLibrary) {
         const response = await fetch(`/api/library?kind=3mf&name=${encodeURIComponent(name!)}`, {
           method: "POST",

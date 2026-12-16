@@ -181,7 +181,7 @@ test("through-color images span aligned faces and surface inlays replace their v
 
 test("reused back artwork supports independent horizontal and vertical flips", async () => {
   const width = 16, pixels = new Uint8ClampedArray(width * width * 4);
-  pixels.set([255, 0, 0, 255], (6 * width + 5) * 4);
+  pixels.set([255, 0, 0, 255], (5 * width + 5) * 4);
   const center = (mesh: ColorMesh, zTarget: number, axis: 0 | 1) => {
     const values: number[] = [];
     for (let i = 0; i < mesh.vertices.length; i += 3) {
@@ -197,7 +197,8 @@ test("reused back artwork supports independent horizontal and vertical flips", a
     const frontX = center(red, settings.totalThickness, 0), frontY = center(red, settings.totalThickness, 1);
     const backX = center(red, 0, 0), backY = center(red, 0, 1);
     assert(Math.abs(backX - (flipHorizontal ? frontX : -frontX)) < 1e-5);
-    assert(Math.abs(backY - (flipVertical ? -frontY : frontY)) < 1e-5);
+    assert(Math.abs(backY - (flipVertical ? -frontY : frontY)) < 1e-5,
+      `${flipHorizontal}/${flipVertical}: front y ${frontY}, back y ${backY}`);
   }
 });
 

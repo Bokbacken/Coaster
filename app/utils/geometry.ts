@@ -459,7 +459,7 @@ export async function meshFromRaster(
     for (const surface of surfaces) {
       for (let i = 0; i < surface.palette.length; i++) {
         if (!throughLayers.length && surface.palette[i] === params.supportColor.toUpperCase()) continue;
-        const contours = rasterContours(surface.labels, width, height, i, scale, surface.flip);
+        const contours = rasterContours(surface.labels, width, height, i, scale, surface.flip, surface.flipY);
         if (!contours.length) continue;
         const region = own(new manifold.CrossSection(contours));
         const clipped = own(region.intersect(footprint));

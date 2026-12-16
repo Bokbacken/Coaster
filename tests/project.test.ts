@@ -135,7 +135,7 @@ test("rejects invalid parameters, versions, limits and unknown properties", () =
     { ...project(), colorLimit: 0 },
     { ...project(), colorLimit: 33 },
     { ...project(), params: { ...defaults, height: null } },
-    { ...project(), params: { ...defaults, diameter: 10 } },
+    { ...project(), params: { ...defaults, diameter: 9 } },
     { ...project(), params: { ...defaults, doubleSided: "false" } },
     project({ objects: [{ type: "Triangle" }] }),
     project({ objects: [{ type: "Rect", __proto__: null, custom: "bad" }] }),
