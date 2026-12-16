@@ -15,6 +15,7 @@ export default function ExportButton({ snapshot, params, projectName, nozzleSize
   const [failed, setFailed] = useState(false);
   const [profiles, setProfiles] = useState<ThreeMfProfileSet | null>(null);
   const [profileId, setProfileId] = useState("");
+  const [includePrinterProfile, setIncludePrinterProfile] = useState(true);
   const [profilesReady, setProfilesReady] = useState(false);
   const [profileMessage, setProfileMessage] = useState("");
   const profileFile = useRef<HTMLInputElement>(null);
@@ -111,7 +112,7 @@ export default function ExportButton({ snapshot, params, projectName, nozzleSize
   }
 
   async function exportFile(toLibrary = false) {
-    if (busy || disabled || invalid || !snapshot || !profile) return;
+    if (busy || disabled || invalid || !snapshot || (includePrinterProfile && !profile)) return;
     const name = toLibrary
       ? window.prompt("Name this shared 3MF:", projectName)
       : null;
@@ -132,7 +133,10 @@ export default function ExportButton({ snapshot, params, projectName, nozzleSize
       }
       setMessage("Packaging geometry and filament settings…");
       const exportName = toLibrary ? name!.trim() : projectName;
-      const blob = await generateCoaster3MF(meshes, params, { nozzleSize, projectName: exportName, profile });
+      const blob = await generateCoaster3MF(meshes, params, {
+        nozzleSize, projectName: exportName, profile: includePrinterProfile ? profile ?? undefined : undefined,
+        includePrinterProfile,
+      });
       if (toLibrary) {
         const response = await fetch(`/api/library?kind=3mf&name=${encodeURIComponent(name!)}`, {
           method: "POST",
@@ -168,24 +172,28 @@ export default function ExportButton({ snapshot, params, projectName, nozzleSize
     <div className="export-section">
       <section className="three-mf-profiles" aria-label="3MF printer profiles">
         <h3>3MF printer profile</h3>
-        <label>Profile<select aria-label="3MF profile" disabled={!profilesReady || !profiles || busy} value={profile?.id ?? ""} onChange={(event) => {
+        <label className="profile-toggle"><input type="checkbox" checked={includePrinterProfile} disabled={busy} onChange={(event) => setIncludePrinterProfile(event.target.checked)} />
+          Include printer, process and filament profile metadata</label>
+        <label>Profile<select aria-label="3MF profile" disabled={!includePrinterProfile || !profilesReady || !profiles || busy} value={profile?.id ?? ""} onChange={(event) => {
           setProfileId(event.target.value);
           window.localStorage.setItem("coaster-3mf-profile-id-v1", event.target.value);
         }}>
           {profiles?.profiles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        {profile && <p>{profile.machine.model} · {profile.machine.bedType} · {profile.process.settingsId} · {profile.filament.settingsId}</p>}
+        {includePrinterProfile && profile && <p>{profile.machine.model} · {profile.machine.bedType} · {profile.process.settingsId} · {profile.filament.settingsId}</p>}
         <div className="three-mf-profile-actions">
-          <button type="button" disabled={!profiles || !profile || profile.id === profiles.defaultProfileId || busy} onClick={() => void setDefaultProfile()}>Set as shared default</button>
-          <button type="button" disabled={!profiles || busy} onClick={downloadProfiles}>Download JSON</button>
-          <button type="button" disabled={!profilesReady || busy} onClick={() => profileFile.current?.click()}>Import JSON</button>
+          <button type="button" disabled={!includePrinterProfile || !profiles || !profile || profile.id === profiles.defaultProfileId || busy} onClick={() => void setDefaultProfile()}>Set as shared default</button>
+          <button type="button" disabled={!includePrinterProfile || !profiles || busy} onClick={downloadProfiles}>Download JSON</button>
+          <button type="button" disabled={!includePrinterProfile || !profilesReady || busy} onClick={() => profileFile.current?.click()}>Import JSON</button>
           <input ref={profileFile} type="file" accept=".json,application/json" hidden onChange={(event) => void importProfiles(event.target.files?.[0])} />
         </div>
         <p className="export-status" role="status">{profileMessage}</p>
-        <small>JSON profiles live in the shared library. Edit a downloaded file to add profiles or change slicer settings. Auxiliary cooling fan speed is always exported as 0 for every filament color.</small>
+        <small>{includePrinterProfile
+          ? "JSON profiles live in the shared library. Edit a downloaded file to add profiles or change slicer settings. Auxiliary cooling fan speed is always exported as 0 for every filament color."
+          : "The 3MF will omit printer, process, filament and cooling settings. Choose a printer profile in your slicer."}</small>
       </section>
-      <button type="button" className="export-button" disabled={busy || disabled || invalid || !snapshot || !profile} onClick={() => void exportFile()}>{busy ? <><span className="spinner" /> Generating…</> : <><span aria-hidden="true">↧</span> Export as 3MF <span aria-hidden="true">↗</span></>}</button>
-      <button type="button" className="export-library-button" disabled={busy || disabled || invalid || !snapshot || !profile} onClick={() => void exportFile(true)}>Save 3MF to shared library</button>
+      <button type="button" className="export-button" disabled={busy || disabled || invalid || !snapshot || (includePrinterProfile && !profile)} onClick={() => void exportFile()}>{busy ? <><span className="spinner" /> Generating…</> : <><span aria-hidden="true">↧</span> Export as 3MF <span aria-hidden="true">↗</span></>}</button>
+      <button type="button" className="export-library-button" disabled={busy || disabled || invalid || !snapshot || (includePrinterProfile && !profile)} onClick={() => void exportFile(true)}>Save 3MF to shared library</button>
       <p className={`export-status ${failed ? "error" : ""}`} role="status">{message}</p>
     </div>
   );

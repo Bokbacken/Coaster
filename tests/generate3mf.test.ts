@@ -71,3 +71,14 @@ test("every filament slot exports zero auxiliary fan even if a selected profile 
   const project = JSON.parse(await zip.file("Metadata/project_settings.config")!.async("string"));
   assert.deepEqual(project.additional_cooling_fan_speed, Array(12).fill("0"));
 });
+
+test("can export geometry and color assignments without printer profile metadata", async () => {
+  const profile = parseThreeMfProfileSet(await readFile("public/3mf-profiles.json", "utf8")).profiles[0];
+  const blob = await generateCoaster3MF([tetrahedron("#202020"), tetrahedron("#ff0000")], defaults, {
+    profile, includePrinterProfile: false,
+  });
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  assert(zip.file("3D/3dmodel.model"));
+  assert(zip.file("Metadata/model_settings.config"));
+  assert.equal(zip.file("Metadata/project_settings.config"), null);
+});

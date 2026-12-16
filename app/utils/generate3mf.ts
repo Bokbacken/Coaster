@@ -10,13 +10,16 @@ const escapeXml = (value: string) => value.replace(/[&<>"']/g, (char) =>
 /** Export one 3MF assembly whose components retain their individual filament assignments. */
 export async function generateCoaster3MF(
   meshes: ColorMesh[], params: CoasterParams,
-  options: { nozzleSize?: number; projectName?: string; profile?: ThreeMfProfile } = {},
+  options: { nozzleSize?: number; projectName?: string; profile?: ThreeMfProfile; includePrinterProfile?: boolean } = {},
 ): Promise<Blob> {
   assertValidParams(params, validateParams);
   const nozzleSize = options.nozzleSize ?? 0.4;
   if (![0.2, 0.4, 0.6, 0.8].includes(nozzleSize)) throw new Error("Choose a supported 0.2–0.8 mm nozzle size.");
   if (options.projectName !== undefined && typeof options.projectName !== "string") {
     throw new Error("Project name must be text.");
+  }
+  if (options.includePrinterProfile !== undefined && typeof options.includePrinterProfile !== "boolean") {
+    throw new Error("Printer profile selection must be a boolean.");
   }
   const projectName = (options.projectName ?? "Coaster").trim()
     .replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120) || "Coaster";
@@ -53,7 +56,8 @@ export async function generateCoaster3MF(
     `<part id="${i + 2}" subtype="normal_part"><metadata key="name" value="${escapeXml(mesh.color.toUpperCase())}"/><metadata key="extruder" value="${i + 1}"/></part>`).join("");
   const modelSettings = `<?xml version="1.0" encoding="UTF-8"?><config><object id="${assemblyId}"><metadata key="name" value="${escapeXml(projectName)}"/>${parts}</object></config>`;
   const colors = meshes.map(({ color }) => color.toUpperCase());
-  const profile = options.profile;
+  const includePrinterProfile = options.includePrinterProfile ?? true;
+  const profile = includePrinterProfile ? options.profile : undefined;
   const slotCount = Math.max(12, colors.length);
   const settings = {
     name: "project_settings",
@@ -96,6 +100,6 @@ export async function generateCoaster3MF(
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`);
   zip.file("3D/3dmodel.model", model);
   zip.file("Metadata/model_settings.config", modelSettings);
-  zip.file("Metadata/project_settings.config", JSON.stringify(settings));
+  if (includePrinterProfile) zip.file("Metadata/project_settings.config", JSON.stringify(settings));
   return zip.generateAsync({ type: "blob", mimeType: "model/3mf", compression: "DEFLATE" });
 }
