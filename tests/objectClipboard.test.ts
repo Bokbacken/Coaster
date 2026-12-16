@@ -8,7 +8,11 @@ test("copy preserves layer order and metadata, excluding editing helpers", () =>
   Object.assign(first, { coasterPalette: ["#FF0000"], throughColor: true, importedImage: true, positionLocked: true });
   const helper = new Rect({ width: 5, height: 5, excludeFromExport: true });
   const second = new Rect({ left: 80, top: 100, width: 10, height: 20, fill: "blue" });
-  Object.assign(second, { editableText: { textValue: "example" }, editableDrawingShape: { shape: "star" } });
+  Object.assign(second, {
+    editableText: { textValue: "example" },
+    editableDrawingShape: { shape: "star" },
+    editableSpline: { points: [[0, 0], [1, 1]], mmPerPixel: 0.2 },
+  });
   const copied = serializeSelection([first, helper, second], [second, helper, first]);
   assert.equal(copied.length, 2);
   assert.deepEqual(JSON.parse(copied[0].json).coasterPalette, ["#FF0000"]);
@@ -17,6 +21,7 @@ test("copy preserves layer order and metadata, excluding editing helpers", () =>
   assert.equal(JSON.parse(copied[0].json).positionLocked, true);
   assert.equal(JSON.parse(copied[1].json).editableText.textValue, "example");
   assert.equal(JSON.parse(copied[1].json).editableDrawingShape.shape, "star");
+  assert.deepEqual(JSON.parse(copied[1].json).editableSpline, { points: [[0, 0], [1, 1]], mmPerPixel: 0.2 });
 });
 
 test("copy captures scene transforms for a transformed multi-selection", () => {

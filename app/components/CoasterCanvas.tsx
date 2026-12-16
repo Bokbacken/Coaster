@@ -438,6 +438,8 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         if (!selectedSpline?.editableSpline || points.length < 5 || points.length > 128 ||
             points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 10000 || Math.abs(y) > 10000)) return false;
         const old = selectedSpline;
+        const splineData = old.editableSpline;
+        if (!splineData) return false;
         const matrix = old.calcTransformMatrix();
         const inverse = fabric.util.invertTransform(matrix);
         const local = points.map(([x, y]): [number, number] => {
@@ -449,7 +451,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
           strokeLineCap: old.strokeLineCap, strokeLineJoin: old.strokeLineJoin,
           opacity: old.opacity, visible: old.visible,
         }) as ColoredObject;
-        path.editableSpline = { points: local, mmPerPixel: old.editableSpline.mmPerPixel };
+        path.editableSpline = { points: local, mmPerPixel: splineData.mmPerPixel };
         fabric.util.applyTransformToObject(path, fabric.util.multiplyTransformMatrices(matrix, path.calcTransformMatrix()));
         const index = c.getObjects().indexOf(old);
         replacingShape = true;
@@ -863,7 +865,7 @@ const CoasterCanvas = forwardRef<CanvasHandle, Props>(function CoasterCanvas(pro
         const size = { width: object.width, height: object.height };
         try {
           object.setElement(replacement, size);
-          object.coasterPalette = result.colors;
+          (object as ColoredObject).coasterPalette = result.colors;
           object.set("dirty", true);
           object.setCoords();
           c.requestRenderAll();

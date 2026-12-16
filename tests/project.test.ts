@@ -139,6 +139,24 @@ test("editable polygon and star metadata round trips and rejects invalid geometr
   assert.throws(() => validateProjectCanvas({ objects: [{ type: "Rect", editableDrawingShape }] }));
 });
 
+test("editable spline metadata round trips and rejects invalid paths or control points", () => {
+  const editableSpline = {
+    points: [[0, 0], [10, 5], [20, 0], [30, -5], [40, 0]],
+    mmPerPixel: 0.2,
+  };
+  const path = { type: "Path", path: [["M", 0, 0], ["L", 10, 10]], editableSpline };
+  assert.deepEqual(validateProjectCanvas({ objects: [path] }), { objects: [path] });
+  for (const bad of [
+    { points: [[0, 0]] },
+    { points: [[0, 0], [10, 5], [20, 0], [30, -5], [Infinity, 0]] },
+    { mmPerPixel: 0 },
+    { extra: true },
+  ]) {
+    assert.throws(() => validateProjectCanvas({ objects: [{ ...path, editableSpline: { ...editableSpline, ...bad } }] }));
+  }
+  assert.throws(() => validateProjectCanvas({ objects: [{ type: "Rect", editableSpline }] }));
+});
+
 test("rejects remote, nested, non-PNG and oversized image data", () => {
   for (const src of ["https://example.com/image.png", "data:image/svg+xml;base64,PHN2Zz4=", png.replace("AAAAEAAAAB", "AAAJAAAAAA")]) {
     assert.throws(() => parse(project({ objects: [{ type: "Group", objects: [{ type: "Image", src }] }] })));
