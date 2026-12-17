@@ -1,0 +1,143 @@
+import type { FabricObject } from "fabric";
+import type { Stamp } from "./types";
+
+export interface StampLayer {
+  path: string;
+}
+
+export interface StampGraphic {
+  label: string;
+  layers: StampLayer[];
+}
+
+export const stampIds = [
+  "heart", "star", "diamond", "grid2x2", "flower", "club", "spade",
+  "dogPaw", "catPaw", "chickenPaw", "moosePaw",
+] as const satisfies readonly Stamp[];
+
+const mono = (path: string): StampLayer[] => [{ path }];
+
+/** Original built-in vector art. All artwork is authored in a 100 × 100 view box. */
+export const stampGraphics: Record<Stamp, StampGraphic> = {
+  heart: {
+    label: "Heart",
+    layers: mono("M 50 91 C 40 80 5 56 5 30 C 5 4 38 0 50 22 C 62 0 95 4 95 30 C 95 56 60 80 50 91 Z"),
+  },
+  star: {
+    label: "Star",
+    layers: mono("M 50 2 L 61 36 L 97 36 L 68 57 L 79 92 L 50 71 L 21 92 L 32 57 L 3 36 L 39 36 Z"),
+  },
+  diamond: {
+    label: "Diamond",
+    layers: mono("M 50 2 L 98 50 L 50 98 L 2 50 Z"),
+  },
+  grid2x2: {
+    label: "2 × 2 grid",
+    layers: mono("M 3 3 L 45 3 L 45 45 L 3 45 Z M 55 3 L 97 3 L 97 45 L 55 45 Z M 3 55 L 45 55 L 45 97 L 3 97 Z M 55 55 L 97 55 L 97 97 L 55 97 Z"),
+  },
+  flower: {
+    label: "Flower",
+    layers: mono(
+      "M 50 8 C 38 18 42 31 50 39 C 58 31 62 18 50 8 Z " +
+      "M 92 50 C 82 38 69 42 61 50 C 69 58 82 62 92 50 Z " +
+      "M 50 92 C 62 82 58 69 50 61 C 42 69 38 82 50 92 Z " +
+      "M 8 50 C 18 62 31 58 39 50 C 31 42 18 38 8 50 Z " +
+      "M 79.7 20.3 C 64 19 58 31 58 42 C 69 42 81 36 79.7 20.3 Z " +
+      "M 79.7 79.7 C 81 64 69 58 58 58 C 58 69 64 81 79.7 79.7 Z " +
+      "M 20.3 79.7 C 36 81 42 69 42 58 C 31 58 19 64 20.3 79.7 Z " +
+      "M 20.3 20.3 C 19 36 31 42 42 42 C 42 31 36 19 20.3 20.3 Z " +
+      "M 42 42 C 46 37 54 37 58 42 C 63 46 63 54 58 58 C 54 63 46 63 42 58 C 37 54 37 46 42 42 Z",
+    ),
+  },
+  club: {
+    label: "Club",
+    layers: mono(
+      "M 50 12 C 38 12 32 22 35 33 C 23 27 12 35 14 47 C 16 60 30 63 42 54 " +
+      "C 41 68 37 81 31 91 L 69 91 C 63 81 59 68 58 54 " +
+      "C 70 63 84 60 86 47 C 88 35 77 27 65 33 C 68 22 62 12 50 12 Z",
+    ),
+  },
+  spade: {
+    label: "Spade",
+    layers: mono(
+      "M 50 4 C 41 17 10 34 8 54 C 6 72 27 79 43 64 C 42 75 39 85 34 95 L 66 95 C 61 85 58 75 57 64 C 73 79 94 72 92 54 C 90 34 59 17 50 4 Z",
+    ),
+  },
+  dogPaw: {
+    label: "Dog paw",
+    layers: mono(
+      "M 18 35 C 10 28 10 15 18 11 C 27 7 34 17 34 28 C 34 37 26 41 18 35 Z " +
+      "M 39 27 C 33 18 36 6 45 4 C 55 2 60 14 57 25 C 55 34 45 35 39 27 Z " +
+      "M 64 27 C 61 15 67 5 76 7 C 86 9 88 21 82 30 C 77 38 67 36 64 27 Z " +
+      "M 82 39 C 78 29 84 20 93 23 C 102 26 103 38 96 45 C 90 51 83 47 82 39 Z " +
+      "M 23 64 C 24 49 36 39 51 40 C 65 40 76 49 78 63 C 80 78 68 89 51 90 C 34 91 22 80 23 64 Z",
+    ),
+  },
+  catPaw: {
+    label: "Cat paw",
+    layers: mono(
+      "M 15 34 C 10 26 13 14 20 12 C 29 9 34 20 31 31 C 29 39 20 41 15 34 Z " +
+      "M 36 25 C 32 15 38 5 46 6 C 54 7 57 18 52 28 C 48 36 39 34 36 25 Z " +
+      "M 61 25 C 59 15 65 6 73 8 C 82 10 83 21 77 29 C 72 36 64 34 61 25 Z " +
+      "M 81 35 C 78 25 84 16 92 19 C 100 22 100 33 94 40 C 88 46 82 43 81 35 Z " +
+      "M 25 62 C 26 49 37 41 50 42 C 63 43 74 51 75 64 C 76 78 66 87 51 88 C 36 89 24 77 25 62 Z",
+    ),
+  },
+  chickenPaw: {
+    label: "Chicken track",
+    layers: mono(
+      "M 34 48 C 28 39 17 27 11 31 C 5 35 14 49 24 56 C 29 60 35 56 36 51 Z " +
+      "M 45 42 C 42 30 42 13 50 9 C 58 13 58 30 55 42 C 53 48 47 48 45 42 Z " +
+      "M 64 49 C 63 37 72 23 79 26 C 87 30 79 46 70 54 C 66 58 62 54 64 49 Z " +
+      "M 31 61 C 35 51 44 46 52 47 C 61 47 67 55 67 65 C 67 77 57 83 47 81 C 36 80 28 72 31 61 Z " +
+      "M 36 75 C 29 82 19 89 17 96 C 27 95 39 88 43 80 Z",
+    ),
+  },
+  moosePaw: {
+    label: "Moose track",
+    layers: mono(
+      "M 9 47 C 12 31 28 18 43 16 C 49 15 50 22 48 31 C 46 41 40 53 30 61 C 20 69 6 62 9 47 Z " +
+      "M 91 47 C 88 31 72 18 57 16 C 51 15 50 22 52 31 C 54 41 60 53 70 61 C 80 69 94 62 91 47 Z " +
+      "M 25 78 C 30 69 39 65 45 70 C 49 74 48 82 43 88 C 37 95 27 92 25 85 Z " +
+      "M 75 78 C 70 69 61 65 55 70 C 51 74 52 82 57 88 C 63 95 73 92 75 85 Z",
+    ),
+  },
+};
+
+export function minimumStampSize(_stamp: Stamp, coasterDiameter: number): number {
+  const diameter = Number.isFinite(coasterDiameter) && coasterDiameter > 0 ? coasterDiameter : 100;
+  return Math.max(20, Math.ceil(3200 / diameter));
+}
+
+/** Compatibility export for callers that need a single monochrome path. */
+export const stampPaths = Object.fromEntries(
+  Object.entries(stampGraphics).map(([id, graphic]) => [id, graphic.layers.map((layer) => layer.path).join(" ")]),
+) as Record<Stamp, string>;
+
+/** Build a selectable Fabric group from the stamp's vector path layers. */
+export function createStampObject(
+  fabric: Pick<typeof import("fabric"), "Path" | "Group">,
+  stamp: Stamp,
+  selectedColor: string,
+  size: number,
+  coasterDiameter = 100,
+): FabricObject {
+  const graphic = stampGraphics[stamp];
+  const paths = graphic.layers.map((layer) => new fabric.Path(layer.path, {
+    fill: selectedColor,
+    strokeWidth: 0,
+    objectCaching: false,
+  }));
+  const group = new fabric.Group(paths, {
+    left: 300,
+    top: 300,
+    originX: "center",
+    originY: "center",
+    objectCaching: false,
+  });
+  const minimumSize = minimumStampSize(stamp, coasterDiameter);
+  const clampedSize = Math.max(minimumSize, Math.min(600, size || 80));
+  group.scale(clampedSize / Math.max(group.width, group.height));
+  group.setCoords();
+  return group;
+}

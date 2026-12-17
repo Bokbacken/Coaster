@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "defaultProfileId": "x1c-coaster-pla",
+  "profiles": [
+    {
+      "id": "x1c-coaster-pla",
+      "name": "Coaster med text · X1 Carbon · PLA",
+      "machine": {
+        "model": "Bambu Lab X1 Carbon",
+        "settingsId": "Bambu Lab X1 Carbon 0.4 nozzle",
+        "variant": "0.4",
+        "technology": "FFF",
+        "bedType": "Textured PEI Plate"
+      },
+      "process": {
+        "settingsId": "Coaster med text",
+        "inherits": "0.20mm Standard @BBL X1C",
+        "settings": {
+          "brim_type": "no_brim",
+          "infill_wall_overlap": "20%",
+          "initial_layer_infill_speed": ["80", "nil"],
+          "initial_layer_line_width": "0.38",
+          "initial_layer_speed": ["40", "nil"],
+          "line_width": "0.38",
+          "min_bead_width": "75%",
+          "only_one_wall_first_layer": "1",
+          "outer_wall_line_width": "0.38",
+          "prime_tower_brim_width": "-1",
+          "prime_tower_rib_wall": "0",
+          "prime_tower_rib_width": "6",
+          "print_extruder_id": ["1", "1"],
+          "print_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"],
+          "top_surface_line_width": "0.38",
+          "wall_generator": "arachne"
+        }
+      },
+      "filament": {
+        "settingsId": "Bambu PLA Basic @BBL X1C",
+        "inherits": "Bambu PLA Basic @BBL X1C",
+        "id": "GFA00",
+        "vendor": "Bambu Lab",
+        "type": "PLA",
+        "settings": {
+          "additional_cooling_fan_speed": ["0"],
+          "filament_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"]
+        }
+      }
+    },
+    {
+      "id": "x1c-standard-pla",
+      "name": "0.20 mm Standard · X1 Carbon · PLA",
+      "machine": {
+        "model": "Bambu Lab X1 Carbon",
+        "settingsId": "Bambu Lab X1 Carbon 0.4 nozzle",
+        "variant": "0.4",
+        "technology": "FFF",
+        "bedType": "Textured PEI Plate"
+      },
+      "process": {
+        "settingsId": "0.20mm Standard @BBL X1C",
+        "inherits": "0.20mm Standard @BBL X1C",
+        "settings": {
+          "brim_type": "no_brim"
+        }
+      },
+      "filament": {
+        "settingsId": "Bambu PLA Basic @BBL X1C",
+        "inherits": "Bambu PLA Basic @BBL X1C",
+        "id": "GFA00",
+        "vendor": "Bambu Lab",
+        "type": "PLA",
+        "settings": {
+          "additional_cooling_fan_speed": ["0"],
+          "filament_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"]
+        }
+      }
+    }
+  ]
+}
